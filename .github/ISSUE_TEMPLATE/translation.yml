@@ -1,0 +1,10 @@
+name: Translation
+description: Add or fix a language
+labels: [translation]
+body:
+  - type: markdown
+    attributes: {value: "Copy `locales/en.json` to `locales/<code>.json`, translate the values, keep the {placeholders}, and open a pull request. Mention it here if you want help."}
+  - type: input
+    id: lang
+    attributes: {label: Language, placeholder: "Deutsch (de)"}
+    validations: {required: true}

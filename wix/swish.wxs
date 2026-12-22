@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Windows Installer package for Swish, built by .github/workflows/release.yml with WiX v4:
+       wix build wix/swish.wxs -d Version=0.1.0 -d Exe=target/release/swish.exe -o swish.msi
+     Installs per machine to C:\Program Files\Swish and adds a Start menu shortcut. A newer MSI
+     replaces the old one (this is how the in-app updater updates an installed copy). -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Swish" Manufacturer="Swish contributors" Version="$(Version)" UpgradeCode="6b0f6f3e-3a52-4d0e-9a0e-5c1d6b7a2f41" Scope="perMachine" Language="1033">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Swish is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Swish">
+        <Component Id="MainExecutable" Guid="*">
+          <File Id="SwishExe" Source="$(Exe)" KeyPath="yes">
+            <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Swish" Description="Free Windows cleaner, registry cleaner and uninstaller" Advertise="yes" />
+          </File>
+        </Component>
+        <Component Id="LicenseFiles" Guid="*">
+          <File Id="LicenseFile" Source="LICENSE" KeyPath="yes" />
+          <File Id="NoticeFile" Source="NOTICE.md" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Swish" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="LicenseFiles" />
+    </Feature>
+  </Package>
+</Wix>

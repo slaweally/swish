@@ -1,0 +1,17 @@
+name: Bug report
+description: Something in Swish does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: What you did, what you expected, what you saw}
+    validations: {required: true}
+  - type: input
+    id: version
+    attributes: {label: Swish version, placeholder: "0.1.0"}
+  - type: input
+    id: windows
+    attributes: {label: Windows version, placeholder: "Windows 11 24H2"}
+  - type: dropdown
+    id: admin
+    attributes: {label: Run as administrator?, options: ["Yes", "No"]}

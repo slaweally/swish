@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Windows system cleaner for cleaninstaller. Same format as the BleachBit files in this
+  folder. An option with default="true" is cleaned unless an explicit list of options is given.
+-->
+<cleaner id="system">
+  <label>Windows system</label>
+  <description>Windows itself</description>
+  <option id="tmp" default="true">
+    <label>Temporary files</label>
+    <description>Files programs left in the temp folders (only those older than 24 hours)</description>
+    <action command="delete" search="walk.all" path="%Temp%" min_age_hours="24"/>
+    <action command="delete" search="walk.all" path="%WinDir%\Temp" min_age_hours="24"/>
+  </option>
+  <option id="updates" default="true">
+    <label>Windows Update downloads</label>
+    <description>Update packages that are already installed (needs admin)</description>
+    <action command="delete" search="walk.all" path="%WinDir%\SoftwareDistribution\Download"/>
+  </option>
+  <option id="inet_cache" default="true">
+    <label>Internet cache</label>
+    <description>Cache shared by Windows and Internet Explorer components</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Windows\INetCache"/>
+  </option>
+  <option id="crash_reports" default="true">
+    <label>Error reports and crash dumps</label>
+    <description>Windows Error Reporting files and application crash dumps</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Microsoft\Windows\WER"/>
+    <action command="delete" search="walk.all" path="%CommonAppData%\Microsoft\Windows\WER"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\CrashDumps"/>
+    <action command="delete" search="file" path="%WinDir%\MEMORY.DMP"/>
+    <action command="delete" search="walk.all" path="%WinDir%\Minidump"/>
+  </option>
+  <option id="thumbnails" default="true">
+    <label>Thumbnail and icon cache</label>
+    <description>Windows rebuilds these when needed</description>
+    <action command="delete" search="glob" path="%LocalAppData%\Microsoft\Windows\Explorer\thumbcache_*.db"/>
+    <action command="delete" search="glob" path="%LocalAppData%\Microsoft\Windows\Explorer\iconcache_*.db"/>
+  </option>
+  <option id="recycle_bin">
+    <label>Recycle Bin</label>
+    <description>Permanently deletes everything in the Recycle Bin on all drives</description>
+    <warning>This permanently deletes the files in the Recycle Bin.</warning>
+    <action command="recycle_bin"/>
+  </option>
+  <option id="prefetch">
+    <label>Prefetch</label>
+    <description>Application start-up hints (needs admin). Programs start slower the first time after this.</description>
+    <action command="delete" search="glob" path="%WinDir%\Prefetch\*.pf"/>
+  </option>
+  <option id="recent_documents">
+    <label>Recent documents</label>
+    <description>Shortcuts to recently opened files</description>
+    <action command="delete" search="walk.files" path="%AppData%\Microsoft\Windows\Recent"/>
+  </option>
+  <option id="logs" default="true">
+    <label>Windows log files</label>
+    <description>Setup, servicing and debug logs (needs admin)</description>
+    <action command="delete" search="glob" path="%WinDir%\Logs\CBS\*.log" min_age_hours="24"/>
+    <action command="delete" search="glob" path="%WinDir%\Logs\DISM\*.log" min_age_hours="24"/>
+    <action command="delete" search="glob" path="%WinDir%\Debug\*.log" min_age_hours="24"/>
+    <action command="delete" search="glob" path="%WinDir%\Panther\*.log" min_age_hours="24"/>
+  </option>
+  <option id="delivery_optimization" default="true">
+    <label>Delivery Optimization cache</label>
+    <description>Update files Windows keeps to share with other PCs (needs admin)</description>
+    <action command="delete" search="walk.all" path="%WinDir%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"/>
+  </option>
+  <option id="store_cache" default="true">
+    <label>Microsoft Store cache</label>
+    <description>Temporary files of the Store app</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Packages\Microsoft.WindowsStore_8wekyb3d8bbwe\LocalCache"/>
+  </option>
+  <option id="shader_cache">
+    <label>Graphics shader cache</label>
+    <description>DirectX, NVIDIA and AMD shader caches. Games rebuild them, so the first start is slower.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\D3DSCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\NVIDIA\DXCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\NVIDIA\GLCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\AMD\DxCache"/>
+  </option>
+  <option id="jump_lists">
+    <label>Taskbar jump lists</label>
+    <description>The recent-file lists shown when you right-click a taskbar icon</description>
+    <action command="delete" search="walk.files" path="%AppData%\Microsoft\Windows\Recent\AutomaticDestinations"/>
+    <action command="delete" search="walk.files" path="%AppData%\Microsoft\Windows\Recent\CustomDestinations"/>
+  </option>
+  <option id="dns_cache">
+    <label>DNS cache</label>
+    <description>Forgets which web addresses this PC looked up recently (needs admin)</description>
+    <action command="exec" program="ipconfig" args="/flushdns"/>
+  </option>
+  <option id="clipboard">
+    <label>Clipboard</label>
+    <description>Empties whatever you last copied</description>
+    <action command="clipboard"/>
+  </option>
+  <option id="windows_old">
+    <label>Previous Windows installation (Windows.old)</label>
+    <description>The copy of your old Windows kept after an upgrade, often 10-30 GB. Needs administrator rights.</description>
+    <warning>You will no longer be able to go back to the previous version of Windows. Your files in your user folders are not in Windows.old unless you left them there; check it first.</warning>
+    <action command="exec" when="before" program="swish-own" args="%SystemDrive%\Windows.old"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\Windows.old"/>
+    <action command="exec" program="cmd" args="/c rmdir /s /q &quot;%SystemDrive%\Windows.old&quot;"/>
+  </option>
+  <option id="upgrade_leftovers">
+    <label>Windows upgrade and reset leftovers</label>
+    <description>Setup files left behind by feature updates and resets: $Windows.~BT, $Windows.~WS, $WINDOWS.~Q, Windows10Upgrade, $GetCurrent, $SysReset. Needs administrator rights.</description>
+    <warning>Do not use this while a Windows upgrade is waiting for a restart.</warning>
+    <action command="exec" when="before" program="swish-own" args="%SystemDrive%\$Windows.~BT"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\$Windows.~BT"/>
+    <action command="exec" program="cmd" args="/c rmdir /s /q &quot;%SystemDrive%\$Windows.~BT&quot;"/>
+    <action command="exec" when="before" program="swish-own" args="%SystemDrive%\$Windows.~WS"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\$Windows.~WS"/>
+    <action command="exec" program="cmd" args="/c rmdir /s /q &quot;%SystemDrive%\$Windows.~WS&quot;"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\$WINDOWS.~Q"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\Windows10Upgrade"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\$GetCurrent"/>
+    <action command="delete" search="walk.top" path="%SystemDrive%\$SysReset"/>
+  </option>
+  <option id="update_history">
+    <label>Windows Update history and logs</label>
+    <description>Clears the update history list, the update database and update logs. Windows rebuilds them. Needs administrator rights.</description>
+    <warning>The list of installed updates in Settings will start empty. Installed updates are not removed.</warning>
+    <action command="exec" when="before" program="net" args="stop wuauserv /y"/>
+    <action command="exec" when="before" program="net" args="stop bits /y"/>
+    <action command="delete" search="walk.all" path="%WinDir%\SoftwareDistribution\DataStore"/>
+    <action command="delete" search="file" path="%WinDir%\SoftwareDistribution\ReportingEvents.log"/>
+    <action command="delete" search="walk.all" path="%WinDir%\Logs\WindowsUpdate"/>
+    <action command="delete" search="walk.all" path="%WinDir%\Logs\SIH"/>
+    <action command="delete" search="walk.all" path="%WinDir%\Logs\waasmedic"/>
+    <action command="delete" search="file" path="%WinDir%\WindowsUpdate.log"/>
+    <action command="exec" program="net" args="start bits"/>
+    <action command="exec" program="net" args="start wuauserv"/>
+  </option>
+  <option id="component_store">
+    <label>Superseded Windows components (WinSxS)</label>
+    <description>Runs the official Windows cleanup that removes older versions of updated components. Can take several minutes. Needs administrator rights.</description>
+    <action command="exec" program="Dism.exe" args="/Online /Cleanup-Image /StartComponentCleanup"/>
+  </option>
+  <option id="setup_logs">
+    <label>Driver and setup logs</label>
+    <description>setupapi logs, memory reports of the Windows kernel</description>
+    <action command="delete" search="glob" path="%WinDir%\inf\setupapi*.log" min_age_hours="24"/>
+    <action command="delete" search="glob" path="%WinDir%\LiveKernelReports\*.dmp"/>
+    <action command="delete" search="glob" path="%WinDir%\Logs\NetSetup\*.etl"/>
+  </option>
+  <option id="event_logs">
+    <label>Windows event logs</label>
+    <description>Clears every Event Viewer log (Application, System, Security...). Needs administrator rights.</description>
+    <warning>Event logs are what you or a technician use to find out why something crashed. Clearing them cannot be undone.</warning>
+    <action command="exec" program="powershell" args="-NoProfile -NonInteractive -Command &quot;Get-WinEvent -ListLog * -ErrorAction SilentlyContinue | ForEach-Object { wevtutil.exe cl $_.LogName 2&gt;$null }&quot;"/>
+  </option>
+</cleaner>
