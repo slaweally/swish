@@ -162,12 +162,12 @@ fn from_png(path: &Path) -> Option<Rgba> {
     let mut dec = png::Decoder::new(file);
     dec.set_transformations(png::Transformations::EXPAND);
     let mut reader = dec.read_info().ok()?;
+    let (w, h) = (reader.info().width as usize, reader.info().height as usize);
+    if w == 0 || h == 0 || w > 512 || h > 512 {
+        return None; // checked before the pixel buffer is allocated
+    }
     let mut buf = vec![0u8; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
-    let (w, h) = (info.width as usize, info.height as usize);
-    if w == 0 || h == 0 || w > 512 || h > 512 {
-        return None;
-    }
     let data = &buf[..info.buffer_size()];
     let px: Vec<u8> = match info.color_type {
         png::ColorType::Rgba => data.to_vec(),
@@ -273,6 +273,27 @@ mod tests {
         let p = pick_store_logo(&d, "Assets\\Logo.png").unwrap();
         assert!(p.ends_with("Logo.targetsize-48.png"), "{p:?}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_small_png_loads_and_a_huge_one_is_refused() {
+        let dir = std::env::temp_dir().join("swish_png_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, w: u32, h: u32| {
+            let p = dir.join(name);
+            let mut enc = png::Encoder::new(std::fs::File::create(&p).unwrap(), w, h);
+            enc.set_color(png::ColorType::Grayscale);
+            enc.set_depth(png::BitDepth::One);
+            let mut wr = enc.write_header().unwrap();
+            wr.write_image_data(&vec![0u8; (w as usize).div_ceil(8) * h as usize])
+                .unwrap();
+            drop(wr);
+            p
+        };
+        let small = from_png(&write("small.png", 4, 4)).expect("small png");
+        assert_eq!((small.w, small.h, small.px.len()), (4, 4, 64));
+        assert!(from_png(&write("huge.png", 600, 600)).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
