@@ -15,16 +15,19 @@
             <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Swish" Description="Free Windows cleaner, registry cleaner and uninstaller" Advertise="yes" />
           </File>
         </Component>
-        <Component Id="LicenseFiles" Guid="*">
-          <File Id="LicenseFile" Source="LICENSE" KeyPath="yes" />
-          <File Id="NoticeFile" Source="NOTICE.md" />
+        <Component Id="LicenseFile" Guid="*">
+          <File Id="LicenseFileItem" Source="LICENSE" KeyPath="yes" />
+        </Component>
+        <Component Id="NoticeFile" Guid="*">
+          <File Id="NoticeFileItem" Source="NOTICE.md" KeyPath="yes" />
         </Component>
       </Directory>
     </StandardDirectory>
 
     <Feature Id="Main" Title="Swish" Level="1">
       <ComponentRef Id="MainExecutable" />
-      <ComponentRef Id="LicenseFiles" />
+      <ComponentRef Id="LicenseFile" />
+      <ComponentRef Id="NoticeFile" />
     </Feature>
   </Package>
 </Wix>
