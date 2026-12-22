@@ -1,70 +1,7 @@
-//! The app icon (cut from the mascot picture) and the rabbit ears that sit on the drive rings.
+//! The app icon: the mascot's head on a see-through background, no disc behind it.
 #![allow(clippy::chunks_exact_to_as_chunks)] // plain pixel loops read better than as_chunks
-use eframe::egui::{self, Color32, Pos2, Shape, Stroke, vec2};
-use std::f32::consts::PI;
 
 const ICON: &[u8] = include_bytes!("../assets/mascot/icon.png"); // 256 x 256, transparent corners
-
-#[derive(Clone, Copy)]
-struct Part {
-    cx: f32,
-    cy: f32,
-    rx: f32,
-    ry: f32,
-    /// Clockwise tilt in radians.
-    angle: f32,
-    rgb: [u8; 3],
-    outline: bool,
-}
-
-const FUR: [u8; 3] = [250, 250, 252];
-const PINK: [u8; 3] = [247, 172, 188];
-
-/// An ear standing on a base point and leaning by `angle` radians.
-fn ear(base_x: f32, base_y: f32, angle: f32, out: &mut Vec<Part>, inner: bool) {
-    let (rx, ry) = if inner { (0.04, 0.17) } else { (0.072, 0.22) };
-    let reach = if inner { ry * 1.18 } else { ry };
-    out.push(Part {
-        cx: base_x + angle.sin() * reach,
-        cy: base_y - angle.cos() * reach,
-        rx,
-        ry,
-        angle,
-        rgb: if inner { PINK } else { FUR },
-        outline: !inner,
-    });
-}
-
-fn ellipse_points(p: &Part, origin: Pos2, s: f32) -> Vec<Pos2> {
-    const N: usize = 28;
-    let (sin, cos) = p.angle.sin_cos();
-    (0..N)
-        .map(|i| {
-            let t = 2.0 * PI * i as f32 / N as f32;
-            let (x, y) = (p.rx * t.cos(), p.ry * t.sin());
-            origin + vec2(p.cx + x * cos - y * sin, p.cy + x * sin + y * cos) * s
-        })
-        .collect()
-}
-
-/// Two ears standing on `top`, for round gauges. `s` is the size of the rabbit they belong to.
-pub fn paint_ears(painter: &egui::Painter, top: Pos2, s: f32, wiggle_deg: f32) {
-    let origin = top - vec2(0.5, 0.5) * s; // the ear bases sit at (0.40 .. 0.60, 0.50) of the unit square
-    let w = wiggle_deg.to_radians();
-    let mut v = Vec::new();
-    for inner in [false, true] {
-        ear(0.40, 0.50, -10f32.to_radians() + w, &mut v, inner);
-        ear(0.60, 0.50, 10f32.to_radians() + w * 0.6, &mut v, inner);
-    }
-    let line = Stroke::new((s * 0.012).max(0.8), Color32::from_rgb(190, 198, 212));
-    for p in v {
-        painter.add(Shape::convex_polygon(
-            ellipse_points(&p, origin, s),
-            Color32::from_rgb(p.rgb[0], p.rgb[1], p.rgb[2]),
-            if p.outline { line } else { Stroke::NONE },
-        ));
-    }
-}
 
 /// The app icon at `size` x `size` as RGBA pixels (straight alpha): the mascot's head, shrunk
 /// with a box filter so small sizes stay clean.
@@ -166,7 +103,7 @@ mod tests {
             "the bottom right corner is see-through"
         );
         let opaque = px.chunks_exact(4).filter(|p| p[3] == 255).count();
-        assert!(opaque > n * n / 4, "most of the middle is solid");
+        assert!(opaque > n * n / 6, "the head is solid");
         let fur = px
             .chunks_exact(4)
             .filter(|p| p[3] == 255 && p[0] > 220 && p[1] > 200)

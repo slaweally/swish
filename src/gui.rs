@@ -11,9 +11,10 @@ use crate::rules::{self, Cleaner};
 use crate::settings::{self, Settings};
 use crate::startup::{self, Entry, Kind as StartKind};
 use crate::stats;
+use crate::sysinfo;
 use crate::theme::{
-    self, ACCENT, BG, CARD, DANGER, DIM, PANEL, STROKE, TEXT, WARN, card, chip, dim, primary,
-    secondary, strong, toggle,
+    self, ACCENT, BG, CARD, DANGER, DIM, PANEL, STROKE, WARN, card, chip, dim, primary, secondary,
+    strong, toggle,
 };
 use crate::tweaks;
 use crate::uninstall::{self, Kind, Program};
@@ -48,7 +49,15 @@ pub fn run() {
     update::cleanup_after_update();
     if let Err(e) = eframe::run_native(
         "Swish",
-        options("Swish", 1100.0, 700.0),
+        {
+            // roomy on a big screen, still inside a small one
+            let (aw, ah) = sys::work_area().unwrap_or((1366.0, 768.0));
+            options(
+                "Swish",
+                (aw * 0.94).clamp(900.0, 1280.0),
+                (ah * 0.94).clamp(600.0, 840.0),
+            )
+        },
         Box::new(|cc| Ok(Box::new(App::new(cc, s)))),
     ) {
         eprintln!("cannot open the window: {e}");
@@ -199,6 +208,10 @@ struct App {
     celebrate_until: f64,
     art: Art,
     welcome: bool,
+    specs: sysinfo::Specs,
+    sampler: sysinfo::Sampler,
+    live: sysinfo::Live,
+    live_at: std::time::Instant,
 }
 
 fn key(p: &Program) -> String {
@@ -256,6 +269,10 @@ impl App {
             celebrate: false,
             celebrate_until: 0.0,
             art: Art::new(),
+            specs: sysinfo::specs(),
+            sampler: sysinfo::Sampler::default(),
+            live: sysinfo::Live::default(),
+            live_at: std::time::Instant::now() - std::time::Duration::from_secs(5),
             welcome,
         };
         app.rebuild_cleaners();
@@ -536,6 +553,10 @@ impl App {
             self.disks = disks::list();
             self.disks_at = std::time::Instant::now();
         }
+        if self.live_at.elapsed().as_millis() >= 1500 {
+            self.live = self.sampler.sample();
+            self.live_at = std::time::Instant::now();
+        }
         let k = ease(self.dash_at.elapsed().as_secs_f32() / 1.3);
         let busy = self.job.is_some();
         let (mut scan, mut open_cleaner) = (false, false);
@@ -544,142 +565,82 @@ impl App {
             .as_ref()
             .filter(|p| !p.is_empty())
             .map(|p| fmt_size(p.total_size()));
+        let head = self.art.still(&ctx, "head").cloned();
+        // wide window: the PC card stands to the right; narrow window: it goes below
+        let total = ui.available_width();
+        let wide = total > 900.0;
+        let right_w = 300.0;
+        let left_w = if wide { total - right_w - 16.0 } else { total };
         egui::ScrollArea::vertical()
             .id_salt("dash")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let h = 215.0;
-                    let left = (self.celebrate_until - time).max(0.0) as f32;
-                    if left > 0.0 {
-                        // the clean-up just finished: the rabbit hops and cheers
-                        let hop = (left * 6.0).sin().abs() * 0.10 * (left / 2.4).min(1.0);
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
-                        if let Some(tex) = self.art.still(&ctx, "done") {
-                            let [tw, th] = tex.resolution();
-                            let size = egui::vec2(h * 0.94 * tw as f32 / th as f32, h * 0.94);
-                            let at = egui::Rect::from_center_size(
-                                egui::pos2(rect.center().x, rect.bottom() - size.y / 2.0 - hop * h),
-                                size,
-                            );
-                            ui.painter().image(
-                                tex.id(),
-                                at,
-                                egui::Rect::from_min_max(
-                                    egui::pos2(0.0, 0.0),
-                                    egui::pos2(1.0, 1.0),
-                                ),
-                                egui::Color32::WHITE,
-                            );
-                        }
-                        sparkles(ui.painter(), rect, time, left / 2.4);
-                    } else if let Some((id, uv, ratio)) =
-                        self.art.frame(&ctx, Clip::Dashboard, time)
-                    {
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(h * ratio, h), egui::Sense::hover());
-                        ui.painter().image(id, rect, uv, egui::Color32::WHITE);
-                    } else {
-                        // the animation is still being unpacked
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
-                        if let Some(tex) = self.art.still(&ctx, "hello") {
-                            let [tw, th] = tex.resolution();
-                            let size = egui::vec2(h * 0.94 * tw as f32 / th as f32, h * 0.94);
-                            let at = egui::Rect::from_center_size(rect.center(), size);
-                            ui.painter().image(
-                                tex.id(),
-                                at,
-                                egui::Rect::from_min_max(
-                                    egui::pos2(0.0, 0.0),
-                                    egui::pos2(1.0, 1.0),
-                                ),
-                                egui::Color32::WHITE,
-                            );
-                        }
-                    }
-                    ui.vertical(|ui| {
-                        ui.add_space(22.0);
-                        ui.label(RichText::new(t("dash.hello")).heading());
-                        let day = stats::days_since(self.stats.since) + 1;
-                        ui.label(dim(tf("dash.since", &[("days", &day.to_string())])));
-                        ui.add_space(8.0);
-                        match &found {
-                            Some(size) => ui.label(
-                                strong(tf("dash.hero_found", &[("size", size)])).color(ACCENT()),
-                            ),
-                            None => ui.label(t("dash.hero_ready")),
-                        };
-                        ui.horizontal(|ui| {
-                            scan = primary(ui, !busy, &t("dash.scan")).clicked();
-                            if found.is_some() {
-                                open_cleaner =
-                                    secondary(ui, !busy, &t("dash.open_cleaner")).clicked();
-                            }
-                        });
-                    });
-                });
-                ui.add_space(8.0);
-                let gap = 12.0;
-                let w = ((ui.available_width() - gap * 3.0 - 6.0) / 4.0).floor();
-                let n = |v: u64| ((v as f64 * k as f64) as u64).to_string();
-                let cards = [
-                    (
-                        t("dash.stat_freed"),
-                        fmt_size((self.stats.freed_bytes as f64 * k as f64) as u64),
-                    ),
-                    (t("dash.stat_files"), n(self.stats.files_removed)),
-                    (t("dash.stat_registry"), n(self.stats.registry_fixed)),
-                    (t("dash.stat_programs"), n(self.stats.programs_removed)),
-                ];
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for (i, (label, value)) in cards.iter().enumerate() {
-                        ui.allocate_ui(egui::vec2(w, 110.0), |ui| {
-                            card(ui, |ui| {
-                                ui.set_width(w - 40.0);
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, 0.0),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(left_w);
+                            ui.horizontal(|ui| {
+                                self.hero_visual(ui, &ctx, time, 190.0);
                                 ui.vertical(|ui| {
-                                    ui.horizontal(|ui| {
-                                        let (r, _) = ui.allocate_exact_size(
-                                            egui::vec2(24.0, 24.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let bounce = ((time * 2.2 + i as f64 * 0.8).sin().max(0.0)
-                                            * 2.5)
-                                            as f32;
-                                        paw(
-                                            ui.painter(),
-                                            r.center() - egui::vec2(0.0, bounce),
-                                            22.0,
-                                            ACCENT(),
-                                        );
-                                        ui.add(egui::Label::new(dim(label)).truncate());
+                                    ui.add_space(20.0);
+                                    ui.label(RichText::new(t("dash.hello")).heading());
+                                    let day = stats::days_since(self.stats.since) + 1;
+                                    ui.label(dim(tf("dash.since", &[("days", &day.to_string())])));
+                                    ui.add_space(8.0);
+                                    match &found {
+                                        Some(size) => ui.label(
+                                            strong(tf("dash.hero_found", &[("size", size)]))
+                                                .color(ACCENT()),
+                                        ),
+                                        None => {
+                                            ui.add(egui::Label::new(t("dash.hero_ready")).wrap())
+                                        }
+                                    };
+                                    ui.add_space(4.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        scan = primary(ui, !busy, &t("dash.scan")).clicked();
+                                        if found.is_some() {
+                                            open_cleaner =
+                                                secondary(ui, !busy, &t("dash.open_cleaner"))
+                                                    .clicked();
+                                        }
                                     });
-                                    ui.label(
-                                        RichText::new(value)
-                                            .size(28.0)
-                                            .family(theme::semibold())
-                                            .color(ACCENT()),
-                                    );
                                 });
                             });
-                        });
+                            ui.add_space(6.0);
+                            self.stat_cards(ui, left_w, k, time);
+                            ui.add_space(2.0);
+                            ui.label(RichText::new(t("dash.stats_note")).small().color(DIM()));
+                            ui.add_space(10.0);
+                            ui.label(strong(t("dash.disks")).size(17.0));
+                            ui.add_space(4.0);
+                            ui.with_layout(
+                                egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
+                                |ui| {
+                                    for d in &self.disks {
+                                        disk_card(ui, d, head.as_ref(), k);
+                                    }
+                                },
+                            );
+                        },
+                    );
+                    if wide {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(right_w, 0.0),
+                            egui::Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(right_w);
+                                self.pc_card(ui, right_w);
+                            },
+                        );
                     }
                 });
-                ui.add_space(4.0);
-                ui.label(RichText::new(t("dash.stats_note")).small().color(DIM()));
-                ui.add_space(12.0);
-                ui.label(strong(t("dash.disks")).size(17.0));
-                ui.add_space(4.0);
-                ui.with_layout(
-                    egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true),
-                    |ui| {
-                        for d in &self.disks {
-                            disk_card(ui, d, k, time);
-                        }
-                    },
-                );
+                if !wide {
+                    ui.add_space(10.0);
+                    self.pc_card(ui, total);
+                }
             });
         if scan {
             self.page = Page::Cleaner;
@@ -688,6 +649,153 @@ impl App {
         if open_cleaner {
             self.page = Page::Cleaner;
         }
+    }
+
+    /// The animation at the top of the dashboard; after a clean-up the rabbit hops and cheers instead.
+    fn hero_visual(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, time: f64, h: f32) {
+        let left = (self.celebrate_until - time).max(0.0) as f32;
+        let still =
+            |art: &mut Art, ui: &mut egui::Ui, name: &'static str, rect: egui::Rect, lift: f32| {
+                if let Some(tex) = art.still(ctx, name) {
+                    let [tw, th] = tex.resolution();
+                    let size = egui::vec2(h * 0.94 * tw as f32 / th as f32, h * 0.94);
+                    let at = egui::Rect::from_center_size(
+                        egui::pos2(rect.center().x, rect.bottom() - size.y / 2.0 - lift),
+                        size,
+                    );
+                    ui.painter()
+                        .image(tex.id(), at, FULL_UV, egui::Color32::WHITE);
+                }
+            };
+        if left > 0.0 {
+            let hop = (left * 6.0).sin().abs() * 0.10 * (left / 2.4).min(1.0);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
+            still(&mut self.art, ui, "done", rect, hop * h);
+            sparkles(ui.painter(), rect, time, left / 2.4);
+        } else if let Some((id, uv, ratio)) = self.art.frame(ctx, Clip::Dashboard, time) {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(h * ratio, h), egui::Sense::hover());
+            ui.painter().image(id, rect, uv, egui::Color32::WHITE);
+        } else {
+            // the animation is still being unpacked
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
+            still(&mut self.art, ui, "hello", rect, 0.0);
+        }
+    }
+
+    fn stat_cards(&self, ui: &mut egui::Ui, width: f32, k: f32, time: f64) {
+        let gap = 10.0;
+        let w = ((width - gap * 3.0 - 4.0) / 4.0).floor();
+        let n = |v: u64| ((v as f64 * k as f64) as u64).to_string();
+        let cards = [
+            (
+                t("dash.stat_freed"),
+                fmt_size((self.stats.freed_bytes as f64 * k as f64) as u64),
+            ),
+            (t("dash.stat_files"), n(self.stats.files_removed)),
+            (t("dash.stat_registry"), n(self.stats.registry_fixed)),
+            (t("dash.stat_programs"), n(self.stats.programs_removed)),
+        ];
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for (i, (label, value)) in cards.iter().enumerate() {
+                ui.allocate_ui(egui::vec2(w, 0.0), |ui| {
+                    card(ui, |ui| {
+                        ui.set_width(w - 40.0);
+                        ui.set_min_height(66.0);
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                let (r, _) = ui.allocate_exact_size(
+                                    egui::vec2(22.0, 22.0),
+                                    egui::Sense::hover(),
+                                );
+                                let bounce =
+                                    ((time * 2.2 + i as f64 * 0.8).sin().max(0.0) * 2.5) as f32;
+                                paw(
+                                    ui.painter(),
+                                    r.center() - egui::vec2(0.0, bounce),
+                                    20.0,
+                                    ACCENT(),
+                                );
+                                ui.add(egui::Label::new(
+                                    RichText::new(label).size(12.5).color(DIM()),
+                                ));
+                            });
+                            ui.label(
+                                RichText::new(value)
+                                    .size(26.0)
+                                    .family(theme::semibold())
+                                    .color(ACCENT()),
+                            );
+                        });
+                    });
+                });
+            }
+        });
+    }
+
+    /// Processor, memory, graphics card, motherboard and how busy the PC is right now.
+    fn pc_card(&self, ui: &mut egui::Ui, width: f32) {
+        let unknown = t("dash.unknown");
+        let or = |s: &str| {
+            if s.is_empty() {
+                unknown.clone()
+            } else {
+                s.to_string()
+            }
+        };
+        let sp = &self.specs;
+        let live = &self.live;
+        let cpu = if sp.threads > 0 && !sp.cpu.is_empty() {
+            format!(
+                "{}  ({})",
+                sp.cpu,
+                tf("dash.threads", &[("n", &sp.threads.to_string())])
+            )
+        } else {
+            or(&sp.cpu)
+        };
+        let up = sysinfo::fmt_uptime(
+            live.uptime_secs,
+            &t("unit.day"),
+            &t("unit.hour"),
+            &t("unit.min"),
+        );
+        card(ui, |ui| {
+            ui.set_width(width - 40.0);
+            ui.label(strong(t("dash.pc")).size(17.0));
+            ui.add_space(4.0);
+            for (label, value) in [
+                (t("dash.os"), or(&sp.os)),
+                (t("dash.cpu"), cpu),
+                (t("dash.gpu"), or(&sp.gpu)),
+                (t("dash.board"), or(&sp.board)),
+                (
+                    t("dash.ram"),
+                    if sp.ram_total > 0 {
+                        fmt_size(sp.ram_total)
+                    } else {
+                        unknown.clone()
+                    },
+                ),
+                (t("dash.uptime"), up),
+            ] {
+                ui.label(RichText::new(label).size(12.0).color(DIM()));
+                ui.add(egui::Label::new(RichText::new(&value).size(14.0)))
+                    .on_hover_text(&value);
+                ui.add_space(3.0);
+            }
+            ui.add_space(2.0);
+            let bar_w = (width - 40.0 - 12.0) / 2.0;
+            let ram = if live.ram_total > 0 {
+                live.ram_used as f32 / live.ram_total as f32
+            } else {
+                0.0
+            };
+            ui.horizontal(|ui| {
+                meter(ui, &t("dash.cpu_load"), live.cpu, bar_w);
+                meter(ui, &t("dash.ram_use"), ram, bar_w);
+            });
+        });
     }
 
     fn welcome_window(&mut self, ctx: &egui::Context) {
@@ -700,16 +808,25 @@ impl App {
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.set_max_width(440.0);
+                ui.set_width(560.0);
+                ui.add_space(6.0);
                 ui.vertical_centered(|ui| {
                     if let Some(tex) = self.art.still(ctx, "hero") {
-                        art::show_still(ui, tex, 170.0);
+                        art::show_still(ui, tex, 250.0);
                     }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(t("welcome.title"))
+                            .size(24.0)
+                            .family(theme::semibold()),
+                    );
+                    ui.add(egui::Label::new(dim(t("nav.tagline"))));
                 });
-                ui.add(egui::Label::new(t("welcome.body")).wrap());
-                ui.add_space(4.0);
-                changed = theme_picker(ui, &mut self.settings.theme);
                 ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new(t("welcome.body")).size(15.0)).wrap());
+                ui.add_space(10.0);
+                changed = theme_picker(ui, &mut self.settings.theme);
+                ui.add_space(12.0);
                 ui.vertical_centered(|ui| start = primary(ui, true, &t("welcome.start")).clicked());
             });
         if start {
@@ -729,13 +846,9 @@ impl App {
         ui.horizontal(|ui| {
             ui.add_space(8.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), egui::Sense::hover());
-            if let Some(tex) = self.art.still(&ctx, "icon") {
-                ui.painter().image(
-                    tex.id(),
-                    rect,
-                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
-                );
+            if let Some(tex) = self.art.still(&ctx, "head") {
+                ui.painter()
+                    .image(tex.id(), rect, FULL_UV, egui::Color32::WHITE);
             }
             ui.label(
                 RichText::new("Swish")
@@ -746,7 +859,8 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            ui.add(egui::Label::new(RichText::new(t("nav.tagline")).small().color(DIM())).wrap());
+            ui.label(RichText::new(t("nav.tagline")).small().color(DIM()));
+            smiley(ui, 13.0);
         });
         ui.add_space(18.0);
         for (p, key) in [
@@ -2186,12 +2300,22 @@ impl eframe::App for App {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    // developer on the left (the name links to his site), sponsor on the right
+                    ui.label(dim(format!("{}:", t("footer.developer"))));
+                    ui.hyperlink_to("@Slaweally", "https://comez.dev");
+                    if self.job.is_some() || !self.message.is_empty() {
+                        ui.label(dim("·"));
+                    }
                     if let Some(j) = &self.job {
                         ui.spinner();
                         ui.label(j.status.lock().map(|s| s.clone()).unwrap_or_default());
                     } else {
                         ui.label(dim(&self.message));
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.hyperlink_to("Megabre", "https://megabre.com");
+                        ui.label(dim(format!("{}:", t("footer.sponsor"))));
+                    });
                 });
             });
         egui::Panel::left("nav")
@@ -2388,20 +2512,93 @@ fn theme_picker(ui: &mut egui::Ui, mode: &mut String) -> bool {
     changed
 }
 
-/// A drive as a ring that fills up, with rabbit ears on top. Green, amber or red by how full it is.
-fn disk_card(ui: &mut egui::Ui, d: &disks::Disk, k: f32, time: f64) {
-    card(ui, |ui| {
-        ui.set_width(190.0);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(190.0, 178.0), egui::Sense::hover());
-        let (c, r) = (egui::pos2(rect.center().x, rect.top() + 112.0), 52.0);
-        let p = ui.painter();
-        mascot::paint_ears(
-            p,
-            egui::pos2(c.x, c.y - r + 8.0),
-            96.0,
-            (time * 1.9 + d.total as f64 % 7.0).sin() as f32 * 5.0,
-        );
-        let frac = d.used_fraction();
+const FULL_UV: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+
+/// A drive as a rabbit head that fills from the bottom: the fuller the drive, the higher the
+/// colour climbs. Green, amber or red by how full it is. The card is a square that just fits it.
+fn disk_card(ui: &mut egui::Ui, d: &disks::Disk, head: Option<&egui::TextureHandle>, k: f32) {
+    const SIDE: f32 = 172.0;
+    let used = d.used_fraction();
+    let color = if used < 0.7 {
+        ACCENT()
+    } else if used < 0.9 {
+        WARN()
+    } else {
+        DANGER()
+    };
+    egui::Frame::new()
+        .fill(CARD())
+        .stroke(egui::Stroke::new(1.0, STROKE()))
+        .corner_radius(12.0)
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            // a card is a column, whatever row it is placed in
+            ui.vertical(|ui| {
+                ui.set_width(SIDE - 22.0);
+                ui.set_height(SIDE - 6.0);
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(SIDE - 22.0, 96.0), egui::Sense::hover());
+                if let Some(tex) = head {
+                    let [tw, th] = tex.resolution();
+                    let size = egui::vec2(96.0 * tw as f32 / th as f32, 96.0);
+                    let at = egui::Rect::from_center_size(rect.center(), size);
+                    let p = ui.painter();
+                    // the whole head, faint, then the same head again from the water line down
+                    p.image(
+                        tex.id(),
+                        at,
+                        FULL_UV,
+                        egui::Color32::WHITE.gamma_multiply(if theme::is_dark() {
+                            0.26
+                        } else {
+                            0.4
+                        }),
+                    );
+                    let top = at.bottom() - at.height() * used * k;
+                    let clip = egui::Rect::from_min_max(egui::pos2(at.left(), top), at.max);
+                    p.with_clip_rect(clip).image(
+                        tex.id(),
+                        at,
+                        FULL_UV,
+                        egui::Color32::WHITE.lerp_to_gamma(color, 0.55),
+                    );
+                }
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}%", (used * k * 100.0).round() as u32))
+                            .size(20.0)
+                            .family(theme::semibold())
+                            .color(color),
+                    );
+                });
+                let name = if d.label.is_empty() {
+                    d.letter.clone()
+                } else {
+                    format!("{}  {}", d.letter, d.label)
+                };
+                ui.add(egui::Label::new(strong(&name).size(13.0)).truncate());
+                let free = tf(
+                    "dash.disk_free",
+                    &[("free", &fmt_size(d.free)), ("total", &fmt_size(d.total))],
+                );
+                ui.add(egui::Label::new(
+                    RichText::new(&free).size(11.5).color(DIM()),
+                ));
+            });
+        });
+}
+
+/// A thin bar with a caption and the percentage, for live load figures.
+fn meter(ui: &mut egui::Ui, label: &str, frac: f32, width: f32) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(12.0).color(DIM()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(RichText::new(format!("{}%", (frac * 100.0).round() as u32)).size(12.0));
+            });
+        });
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 7.0), egui::Sense::hover());
         let color = if frac < 0.7 {
             ACCENT()
         } else if frac < 0.9 {
@@ -2409,55 +2606,41 @@ fn disk_card(ui: &mut egui::Ui, d: &disks::Disk, k: f32, time: f64) {
         } else {
             DANGER()
         };
-        let width = 12.0;
-        p.circle_stroke(c, r, egui::Stroke::new(width, STROKE()));
-        let sweep = frac * k * std::f32::consts::TAU;
-        if sweep > 0.01 {
-            let a0 = -std::f32::consts::FRAC_PI_2;
-            let pts: Vec<egui::Pos2> = (0..=((sweep * 24.0) as usize).max(2))
-                .map(|i| {
-                    let a = a0 + sweep * i as f32 / ((sweep * 24.0) as usize).max(2) as f32;
-                    c + egui::vec2(a.cos(), a.sin()) * r
-                })
-                .collect();
-            p.add(egui::Shape::line(
-                pts.clone(),
-                egui::Stroke::new(width, color),
-            ));
-            for end in [pts[0], pts[pts.len() - 1]] {
-                p.circle_filled(end, width / 2.0, color);
-            }
-        }
-        p.text(
-            c,
-            egui::Align2::CENTER_CENTER,
-            format!("{}%", (frac * k * 100.0).round() as u32),
-            egui::FontId::new(22.0, theme::semibold()),
-            TEXT(),
-        );
-        // two little paws resting at the bottom of the ring
-        for dx in [-0.42f32, 0.42] {
-            p.circle_filled(
-                c + egui::vec2(dx * r * 1.1, r * 0.98),
-                6.5,
-                egui::Color32::from_rgb(250, 250, 252),
-            );
-            p.circle_stroke(
-                c + egui::vec2(dx * r * 1.1, r * 0.98),
-                6.5,
-                egui::Stroke::new(1.0, egui::Color32::from_rgb(190, 198, 212)),
-            );
-        }
-        ui.label(strong(if d.label.is_empty() {
-            d.letter.clone()
+        ui.painter().rect_filled(rect, 3.5, STROKE());
+        let mut fill = rect;
+        fill.set_width((rect.width() * frac.clamp(0.0, 1.0)).max(if frac > 0.0 {
+            5.0
         } else {
-            format!("{}  {}", d.letter, d.label)
+            0.0
         }));
-        ui.label(dim(tf(
-            "dash.disk_free",
-            &[("free", &fmt_size(d.free)), ("total", &fmt_size(d.total))],
-        )));
+        ui.painter().rect_filled(fill, 3.5, color);
     });
+}
+
+/// A small smiley, for the slogan. `size` is its diameter.
+fn smiley(ui: &mut egui::Ui, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let p = ui.painter();
+    let (c, r) = (rect.center(), size / 2.0 - 0.5);
+    p.circle_filled(c, r, egui::Color32::from_rgb(255, 204, 64));
+    p.circle_stroke(
+        c,
+        r,
+        egui::Stroke::new(1.0, egui::Color32::from_rgb(214, 150, 20)),
+    );
+    let eye = egui::Color32::from_rgb(70, 44, 18);
+    p.circle_filled(c + egui::vec2(-r * 0.36, -r * 0.2), r * 0.13, eye);
+    p.circle_filled(c + egui::vec2(r * 0.36, -r * 0.2), r * 0.13, eye);
+    let smile: Vec<egui::Pos2> = (0..=10)
+        .map(|i| {
+            let a = std::f32::consts::PI * (0.15 + 0.7 * i as f32 / 10.0);
+            c + egui::vec2(a.cos() * r * 0.55, a.sin() * r * 0.5 + r * 0.05)
+        })
+        .collect();
+    p.add(egui::Shape::line(
+        smile,
+        egui::Stroke::new((size * 0.09).max(1.0), eye),
+    ));
 }
 
 // ---------------------------------------------------------------------- Deleter window

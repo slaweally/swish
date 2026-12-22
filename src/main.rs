@@ -21,6 +21,7 @@ mod special;
 mod startup;
 mod stats;
 mod sys;
+mod sysinfo;
 mod theme;
 mod tweaks;
 mod uninstall;

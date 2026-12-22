@@ -32,7 +32,11 @@ fn is_bg(p: &[u8; 4], kind: &str, med: f32) -> bool {
     let lum = 0.299 * r + 0.587 * g + 0.114 * b;
     match kind {
         // textured grey wall: low colour, mid brightness (the white halo and the outline stop the flood)
-        "grey" => mx - mn < 30.0 && lum > med - 70.0 && lum < med + 52.0,
+        // (the white sticker halo around the art counts as background too)
+        "grey" => {
+            (mx - mn < 30.0 && lum > med - 70.0 && lum < med + 52.0)
+                || (mn > 212.0 && mx - mn < 18.0)
+        }
         // green screen (30,187,55): near the key colour. Teal clothes differ in blue, so they stay.
         "green" => {
             let d = ((r - 30.0).powi(2) + (g - 187.0).powi(2) + (b - 55.0).powi(2)).sqrt();
@@ -46,7 +50,7 @@ fn is_bg(p: &[u8; 4], kind: &str, med: f32) -> bool {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let (kind, src, dst) = (a[1].as_str(), &a[2], &a[3]);
-    let div: usize = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
+    let div: f32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(1.0);
     let (w, h, mut px) = load(src);
     let rect: Option<(usize, usize, usize, usize)> = (a.len() >= 9).then(|| {
         (
@@ -207,60 +211,123 @@ fn main() {
         }
     }
 
-    // green fringe: pixels next to the removed screen are a mix of art and green. Make them
-    // more transparent the greener they are, and take the green out of what stays.
-    if kind == "green" {
-        let r = 7usize;
-        let mut near = vec![false; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                if bg[y * w + x] {
-                    for yy in y.saturating_sub(r)..(y + r + 1).min(h) {
-                        for xx in x.saturating_sub(r)..(x + r + 1).min(w) {
-                            near[yy * w + xx] = true;
+    // Soft edges. A pixel next to the removed background is a mix of the picture and the
+    // background: pixel = a * art + (1 - a) * background. Estimate the art colour from the solid
+    // pixels around it and solve for a, so the edge is anti-aliased and carries no background tint.
+    let mut alpha = vec![1.0f32; w * h];
+    for i in 0..w * h {
+        if bg[i] {
+            alpha[i] = 0.0;
+        }
+    }
+    let reach = 3isize;
+    let at = |x: isize, y: isize| -> Option<usize> {
+        (x >= 0 && y >= 0 && x < w as isize && y < h as isize).then(|| y as usize * w + x as usize)
+    };
+    let mut near_bg = vec![false; w * h];
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            if bg[y as usize * w + x as usize] {
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        if let Some(j) = at(x + dx, y + dy) {
+                            near_bg[j] = true;
                         }
                     }
                 }
             }
         }
+    }
+    let src = px.clone();
+    for y in 0..h as isize {
+        for x in 0..w as isize {
+            let i = y as usize * w + x as usize;
+            if bg[i] || !near_bg[i] {
+                continue;
+            }
+            // background reference: mean of background pixels close by
+            let (mut b, mut nb) = ([0f32; 3], 0f32);
+            // art colour: mean of solid pixels close by (or the darkest pixel if there are few)
+            let (mut f, mut nf) = ([0f32; 3], 0f32);
+            let (mut dark, mut dark_l) = ([0f32; 3], f32::MAX);
+            for dy in -6..=6isize {
+                for dx in -6..=6isize {
+                    let Some(j) = at(x + dx, y + dy) else {
+                        continue;
+                    };
+                    let p = src[j];
+                    let c = [p[0] as f32, p[1] as f32, p[2] as f32];
+                    if bg[j] {
+                        if dx.abs() <= 5 && dy.abs() <= 5 {
+                            for k in 0..3 {
+                                b[k] += c[k];
+                            }
+                            nb += 1.0;
+                        }
+                    } else if !near_bg[j] {
+                        for k in 0..3 {
+                            f[k] += c[k];
+                        }
+                        nf += 1.0;
+                    } else if dx.abs() <= 4 && dy.abs() <= 4 {
+                        let l = lumv(&p);
+                        if l < dark_l {
+                            dark_l = l;
+                            dark = c;
+                        }
+                    }
+                }
+            }
+            if nb == 0.0 {
+                continue;
+            }
+            let bref = [b[0] / nb, b[1] / nb, b[2] / nb];
+            let art = if nf >= 3.0 {
+                [f[0] / nf, f[1] / nf, f[2] / nf]
+            } else if dark_l < f32::MAX {
+                dark
+            } else {
+                continue;
+            };
+            let p = src[i];
+            let (dp, da) = (
+                [
+                    p[0] as f32 - bref[0],
+                    p[1] as f32 - bref[1],
+                    p[2] as f32 - bref[2],
+                ],
+                [art[0] - bref[0], art[1] - bref[1], art[2] - bref[2]],
+            );
+            let den = da[0] * da[0] + da[1] * da[1] + da[2] * da[2];
+            if den < 1200.0 {
+                continue; // the art is as light as the background here: nothing to separate
+            }
+            let a = ((dp[0] * da[0] + dp[1] * da[1] + dp[2] * da[2]) / den).clamp(0.0, 1.0);
+            alpha[i] = a;
+            if a < 0.97 {
+                px[i][0] = art[0] as u8;
+                px[i][1] = art[1] as u8;
+                px[i][2] = art[2] as u8;
+            }
+        }
+    }
+    if kind == "green" {
+        // green spill left in soft smoke and sparkles: the greener a pixel is, the less of it stays
+        // (teal clothes are only mildly green, so they are untouched)
         for i in 0..w * h {
             if bg[i] {
                 continue;
             }
             let p = px[i];
-            let (rr, gg, bb) = (p[0] as f32, p[1] as f32, p[2] as f32);
-            let gn = gg - rr.max(bb);
-            if gn > 10.0 {
-                let keep = if near[i] {
-                    (1.0 - (gn - 10.0) / 62.0).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                };
-                px[i][1] = (rr.max(bb) + (gg - rr.max(bb)) * 0.35) as u8;
-                px[i][3] = (keep * 255.0) as u8;
-            }
-        }
-    }
-
-    // alpha with a 1 px soft edge
-    let mut alpha: Vec<f32> = bg.iter().map(|&b| if b { 0.0 } else { 1.0 }).collect();
-    let src_alpha = alpha.clone();
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let i = y * w + x;
-            if src_alpha[i] == 1.0 {
-                let mut n = 0.0;
-                for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
-                    n += src_alpha[(y as isize + dy) as usize * w + (x as isize + dx) as usize];
-                }
-                if n < 4.0 {
-                    alpha[i] = 0.55 + 0.45 * n / 4.0;
-                }
+            let gn = p[1] as f32 - (p[0] as f32).max(p[2] as f32);
+            if gn > 32.0 {
+                alpha[i] *= (1.0 - (gn - 32.0) / 60.0).clamp(0.0, 1.0);
+                px[i][1] = (p[0].max(p[2]) as f32 + 30.0) as u8;
             }
         }
     }
     for i in 0..w * h {
-        px[i][3] = ((alpha[i] * px[i][3] as f32 / 255.0) * 255.0) as u8;
+        px[i][3] = (alpha[i] * 255.0) as u8;
     }
 
     if let Some((rx, ry, rw, rh)) = rect {
@@ -292,27 +359,37 @@ fn main() {
         // animation frames: every frame must have the same size and position
         (x0, y0, x1, y1) = (rx, ry, rx + rw - 1, ry + rh - 1);
     }
-    let (ow, oh) = ((x1 - x0 + 1) / div, (y1 - y0 + 1) / div);
+    let (ow, oh) = (
+        ((x1 - x0 + 1) as f32 / div) as usize,
+        ((y1 - y0 + 1) as f32 / div) as usize,
+    );
     let mut out = vec![0u8; ow * oh * 4];
     for oy in 0..oh {
         for ox in 0..ow {
-            let (mut r, mut g, mut b, mut al) = (0f32, 0f32, 0f32, 0f32);
-            for dy in 0..div {
-                for dx in 0..div {
-                    let p = px[(y0 + oy * div + dy) * w + x0 + ox * div + dx];
-                    let aa = p[3] as f32 / 255.0;
+            // area average over the source box this output pixel covers (the box may start and end between pixels)
+            let (sx0, sx1) = (ox as f32 * div, (ox + 1) as f32 * div);
+            let (sy0, sy1) = (oy as f32 * div, (oy + 1) as f32 * div);
+            let (mut r, mut g, mut b, mut al, mut wsum) = (0f32, 0f32, 0f32, 0f32, 0f32);
+            for yy in sy0 as usize..(sy1.ceil() as usize).min(y1 - y0 + 1) {
+                let wy = (sy1.min(yy as f32 + 1.0) - sy0.max(yy as f32)).max(0.0);
+                for xx in sx0 as usize..(sx1.ceil() as usize).min(x1 - x0 + 1) {
+                    let wx = (sx1.min(xx as f32 + 1.0) - sx0.max(xx as f32)).max(0.0);
+                    let wgt = wx * wy;
+                    let p = px[(y0 + yy) * w + x0 + xx];
+                    let aa = p[3] as f32 / 255.0 * wgt;
                     r += p[0] as f32 * aa;
                     g += p[1] as f32 * aa;
                     b += p[2] as f32 * aa;
                     al += aa;
+                    wsum += wgt;
                 }
             }
             let o = (oy * ow + ox) * 4;
-            if al > 0.0 {
+            if al > 0.0 && wsum > 0.0 {
                 out[o] = (r / al) as u8;
                 out[o + 1] = (g / al) as u8;
                 out[o + 2] = (b / al) as u8;
-                out[o + 3] = (al / (div * div) as f32 * 255.0) as u8;
+                out[o + 3] = (al / wsum * 255.0) as u8;
             }
         }
     }

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver};
 
 const POSES: [(&str, &[u8]); 8] = [
-    ("icon", include_bytes!("../assets/mascot/icon.png")),
+    ("head", include_bytes!("../assets/mascot/head.png")),
     ("hero", include_bytes!("../assets/mascot/hero.png")),
     ("hello", include_bytes!("../assets/mascot/hello.png")),
     ("idle", include_bytes!("../assets/mascot/idle.png")),
@@ -100,9 +100,12 @@ impl Art {
         };
         let i = (time * FPS) as usize % (GRID * GRID);
         let (col, row) = ((i % GRID) as f32, (i / GRID) as f32);
-        let uv = egui::Rect::from_min_size(
-            egui::pos2(col / GRID as f32, row / GRID as f32),
-            egui::vec2(1.0 / GRID as f32, 1.0 / GRID as f32),
+        let (tw, th) = (size[0] * GRID as f32, size[1] * GRID as f32);
+        let (cw, ch) = (1.0 / GRID as f32, 1.0 / GRID as f32);
+        // half a texel in from every edge, so linear filtering never mixes in the next frame
+        let uv = egui::Rect::from_min_max(
+            egui::pos2(col * cw + 0.5 / tw, row * ch + 0.5 / th),
+            egui::pos2((col + 1.0) * cw - 0.5 / tw, (row + 1.0) * ch - 0.5 / th),
         );
         Some((tex.id(), uv, size[0] / size[1]))
     }
