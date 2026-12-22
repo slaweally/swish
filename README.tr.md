@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/mascot/hero.png" alt="Swish, temizlikçi tavşan" width="230"></p>
+
 # Swish: Windows için ücretsiz, açık kaynaklı CCleaner alternatifi
 
 [![Son sürüm](https://img.shields.io/github/v/release/slaweally/swish?color=2ec27e)](https://github.com/slaweally/swish/releases/latest)
@@ -5,11 +7,11 @@
 [![CI](https://github.com/slaweally/swish/actions/workflows/ci.yml/badge.svg)](https://github.com/slaweally/swish/actions/workflows/ci.yml)
 [![Lisans: GPL-3.0-or-later](https://img.shields.io/badge/lisans-GPL--3.0--or--later-blue)](LICENSE)
 
-Swish gereksiz dosyaları temizler, kayıt defterini onarır, programları geride bıraktıklarıyla birlikte kaldırır, Windows ile başlayanları yönetir, Windows 10 ve 11'i hazır uygulamalardan ve telemetriden arındırır, Windows'un silmediği dosyaları siler. Tek bir 13 MB `swish.exe` dosyasıdır. Reklam yok, yükseltme isteği yok, ek yazılım yok, izleme yok, ücretli sürüm yok.
+Swish gereksiz dosyaları temizler, kayıt defterini onarır, programları geride bıraktıklarıyla birlikte kaldırır, Windows ile başlayanları yönetir, Windows 10 ve 11'i hazır uygulamalardan ve telemetriden arındırır, Windows'un silmediği dosyaları siler. Tek bir 18 MB `swish.exe` dosyasıdır. Reklam yok, yükseltme isteği yok, ek yazılım yok, izleme yok, ücretli sürüm yok.
 
 [English](README.md) · [İndir](https://github.com/slaweally/swish/releases/latest) · [Sorun bildir](https://github.com/slaweally/swish/issues)
 
-![Swish temizleyici sayfası](docs/screenshot-cleaner.png)
+![Swish ana sayfası](docs/screenshot-dashboard.png)
 
 ## Neden Swish?
 
@@ -39,7 +41,7 @@ Her projenin herkese açık özellik listesine dayanır. Güncelliğini yitirmi�
 
 ## Neler yapar?
 
-![Swish ana sayfası ve tavşan maskot (örnek rakamlar)](docs/screenshot-dashboard.png)
+![Swish temizleyici sayfası](docs/screenshot-cleaner.png)
 
 ![Swish ince ayarlar sayfası](docs/screenshot-finetuning.png)
 

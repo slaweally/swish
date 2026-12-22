@@ -1,110 +1,50 @@
-//! The Swish rabbit. The shapes are described once, in a unit square: the window draws them
-//! with egui (and moves them), and the app icon is rasterised from the same description.
-use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke, vec2};
+//! The app icon (cut from the mascot picture) and the rabbit ears that sit on the drive rings.
+#![allow(clippy::chunks_exact_to_as_chunks)] // plain pixel loops read better than as_chunks
+use eframe::egui::{self, Color32, Pos2, Shape, Stroke, vec2};
 use std::f32::consts::PI;
 
+const ICON: &[u8] = include_bytes!("../assets/mascot/icon.png"); // 256 x 256, transparent corners
+
 #[derive(Clone, Copy)]
-pub struct Part {
-    pub cx: f32,
-    pub cy: f32,
-    pub rx: f32,
-    pub ry: f32,
+struct Part {
+    cx: f32,
+    cy: f32,
+    rx: f32,
+    ry: f32,
     /// Clockwise tilt in radians.
-    pub angle: f32,
-    pub rgb: [u8; 3],
-    pub outline: bool,
-}
-
-/// What the rabbit is doing right now.
-#[derive(Clone, Copy)]
-pub struct Pose {
-    /// Ear tilt in degrees.
-    pub ear: f32,
-    /// 1 = eyes open, 0 = shut.
-    pub eyes: f32,
-    /// Moves the whole rabbit down (positive) or up (negative), in units of its own height.
-    pub dy: f32,
-    /// Draws the body and paws below the head.
-    pub body: bool,
-}
-
-impl Default for Pose {
-    fn default() -> Self {
-        Pose {
-            ear: 0.0,
-            eyes: 1.0,
-            dy: 0.0,
-            body: false,
-        }
-    }
+    angle: f32,
+    rgb: [u8; 3],
+    outline: bool,
 }
 
 const FUR: [u8; 3] = [250, 250, 252];
 const PINK: [u8; 3] = [247, 172, 188];
-const EYE: [u8; 3] = [34, 40, 52];
-const NOSE: [u8; 3] = [236, 120, 142];
-const GREEN: [u8; 3] = [46, 194, 126];
-
-fn part(cx: f32, cy: f32, rx: f32, ry: f32, angle: f32, rgb: [u8; 3], outline: bool) -> Part {
-    Part {
-        cx,
-        cy,
-        rx,
-        ry,
-        angle,
-        rgb,
-        outline,
-    }
-}
 
 /// An ear standing on a base point and leaning by `angle` radians.
 fn ear(base_x: f32, base_y: f32, angle: f32, out: &mut Vec<Part>, inner: bool) {
     let (rx, ry) = if inner { (0.04, 0.17) } else { (0.072, 0.22) };
     let reach = if inner { ry * 1.18 } else { ry };
-    out.push(part(
-        base_x + angle.sin() * reach,
-        base_y - angle.cos() * reach,
+    out.push(Part {
+        cx: base_x + angle.sin() * reach,
+        cy: base_y - angle.cos() * reach,
         rx,
         ry,
         angle,
-        if inner { PINK } else { FUR },
-        !inner,
-    ));
+        rgb: if inner { PINK } else { FUR },
+        outline: !inner,
+    });
 }
 
-/// The shapes from back to front.
-pub fn parts(p: &Pose) -> Vec<Part> {
-    let mut v = Vec::with_capacity(12);
-    let d = p.dy;
-    if p.body {
-        v.push(part(0.5, 0.92 + d, 0.23, 0.17, 0.0, FUR, true));
-        v.push(part(0.37, 0.985 + d, 0.07, 0.045, 0.0, FUR, true));
-        v.push(part(0.63, 0.985 + d, 0.07, 0.045, 0.0, FUR, true));
-    }
-    let wiggle = p.ear.to_radians();
-    let (left, right) = (
-        -8f32.to_radians() + wiggle,
-        8f32.to_radians() + wiggle * 0.6,
-    );
-    ear(0.40, 0.50 + d, left, &mut v, false);
-    ear(0.60, 0.50 + d, right, &mut v, false);
-    ear(0.40, 0.50 + d, left, &mut v, true);
-    ear(0.60, 0.50 + d, right, &mut v, true);
-    v.push(part(0.5, 0.64 + d, 0.27, 0.235, 0.0, FUR, true));
-    let open = p.eyes.clamp(0.0, 1.0);
-    for x in [0.41, 0.59] {
-        v.push(part(
-            x,
-            0.62 + d,
-            0.032,
-            (0.037 * open).max(0.006),
-            0.0,
-            EYE,
-            false,
-        ));
-    }
-    v.push(part(0.5, 0.695 + d, 0.028, 0.02, 0.0, NOSE, false));
-    v
+fn ellipse_points(p: &Part, origin: Pos2, s: f32) -> Vec<Pos2> {
+    const N: usize = 28;
+    let (sin, cos) = p.angle.sin_cos();
+    (0..N)
+        .map(|i| {
+            let t = 2.0 * PI * i as f32 / N as f32;
+            let (x, y) = (p.rx * t.cos(), p.ry * t.sin());
+            origin + vec2(p.cx + x * cos - y * sin, p.cy + x * sin + y * cos) * s
+        })
+        .collect()
 }
 
 /// Two ears standing on `top`, for round gauges. `s` is the size of the rabbit they belong to.
@@ -126,74 +66,44 @@ pub fn paint_ears(painter: &egui::Painter, top: Pos2, s: f32, wiggle_deg: f32) {
     }
 }
 
-fn ellipse_points(p: &Part, origin: Pos2, s: f32) -> Vec<Pos2> {
-    const N: usize = 28;
-    let (sin, cos) = p.angle.sin_cos();
-    (0..N)
-        .map(|i| {
-            let t = 2.0 * PI * i as f32 / N as f32;
-            let (x, y) = (p.rx * t.cos(), p.ry * t.sin());
-            origin + vec2(p.cx + x * cos - y * sin, p.cy + x * sin + y * cos) * s
-        })
-        .collect()
-}
-
-/// Draws the rabbit into the largest square that fits in `rect`.
-pub fn paint(painter: &egui::Painter, rect: Rect, pose: &Pose) {
-    let s = rect.width().min(rect.height());
-    let origin = rect.center() - vec2(s, s) / 2.0;
-    let line = Stroke::new((s * 0.009).max(0.8), Color32::from_rgb(190, 198, 212));
-    for p in parts(pose) {
-        let stroke = if p.outline { line } else { Stroke::NONE };
-        painter.add(Shape::convex_polygon(
-            ellipse_points(&p, origin, s),
-            Color32::from_rgb(p.rgb[0], p.rgb[1], p.rgb[2]),
-            stroke,
-        ));
-    }
-}
-
-fn inside(p: &Part, u: f32, v: f32) -> bool {
-    let (dx, dy) = (u - p.cx, v - p.cy);
-    let (sin, cos) = p.angle.sin_cos();
-    let (x, y) = (dx * cos + dy * sin, -dx * sin + dy * cos);
-    (x / p.rx).powi(2) + (y / p.ry).powi(2) <= 1.0
-}
-
-/// The app icon: the rabbit's head on a green disc, as RGBA pixels (straight alpha).
+/// The app icon at `size` x `size` as RGBA pixels (straight alpha): the mascot's head, shrunk
+/// with a box filter so small sizes stay clean.
 pub fn icon_rgba(size: usize) -> Vec<u8> {
-    const SS: usize = 3;
-    let shapes = parts(&Pose::default());
+    let mut dec = png::Decoder::new(std::io::Cursor::new(ICON));
+    dec.set_transformations(png::Transformations::EXPAND);
+    let mut r = dec.read_info().expect("icon header");
+    let mut buf = vec![0; r.output_buffer_size().expect("icon size")];
+    let info = r.next_frame(&mut buf).expect("icon pixels");
+    let src = info.width as usize;
     let mut out = vec![0u8; size * size * 4];
-    for py in 0..size {
-        for px in 0..size {
-            let (mut r, mut g, mut b, mut a) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
-            for sy in 0..SS {
-                for sx in 0..SS {
-                    let u = (px as f32 + (sx as f32 + 0.5) / SS as f32) / size as f32;
-                    let v = (py as f32 + (sy as f32 + 0.5) / SS as f32) / size as f32;
-                    // the rabbit sits slightly smaller and lower than the disc
-                    let (ru, rv) = ((u - 0.5) / 0.9 + 0.5, (v - 0.56) / 0.9 + 0.5);
-                    let rgb = shapes
-                        .iter()
-                        .rev()
-                        .find(|p| inside(p, ru, rv))
-                        .map(|p| p.rgb)
-                        .or_else(|| ((u - 0.5).hypot(v - 0.5) <= 0.5).then_some(GREEN));
-                    if let Some(c) = rgb {
-                        r += c[0] as f32;
-                        g += c[1] as f32;
-                        b += c[2] as f32;
-                        a += 1.0;
-                    }
+    for oy in 0..size {
+        for ox in 0..size {
+            let (x0, x1) = (
+                ox * src / size,
+                ((ox + 1) * src / size).max(ox * src / size + 1),
+            );
+            let (y0, y1) = (
+                oy * src / size,
+                ((oy + 1) * src / size).max(oy * src / size + 1),
+            );
+            let (mut r, mut g, mut b, mut a, mut n) = (0f32, 0f32, 0f32, 0f32, 0f32);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = &buf[(y * src + x) * 4..(y * src + x) * 4 + 4];
+                    let al = p[3] as f32 / 255.0;
+                    r += p[0] as f32 * al;
+                    g += p[1] as f32 * al;
+                    b += p[2] as f32 * al;
+                    a += al;
+                    n += 1.0;
                 }
             }
             if a > 0.0 {
-                let i = (py * size + px) * 4;
+                let i = (oy * size + ox) * 4;
                 out[i] = (r / a) as u8;
                 out[i + 1] = (g / a) as u8;
                 out[i + 2] = (b / a) as u8;
-                out[i + 3] = (a / (SS * SS) as f32 * 255.0) as u8;
+                out[i + 3] = (a / n * 255.0) as u8;
             }
         }
     }
@@ -246,36 +156,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_icon_has_a_green_disc_and_a_white_rabbit() {
+    fn the_icon_is_the_mascot_with_see_through_corners() {
         let n = 64;
         let px = icon_rgba(n);
         let at = |x: usize, y: usize| &px[(y * n + x) * 4..(y * n + x) * 4 + 4];
-        assert_eq!(at(0, 0)[3], 0, "the corner is see-through");
-        let green = at(8, 40);
-        assert!(
-            green[3] == 255 && green[1] > green[0],
-            "disc is green: {green:?}"
+        assert_eq!(
+            at(n - 1, n - 1)[3],
+            0,
+            "the bottom right corner is see-through"
         );
-        let fur = at(32, 38);
-        assert!(
-            fur[3] == 255 && fur[0] > 230 && fur[1] > 230,
-            "head is white: {fur:?}"
-        );
-    }
-
-    #[test]
-    fn closed_eyes_are_flatter_than_open_ones() {
-        let eye = |open: f32| {
-            parts(&Pose {
-                eyes: open,
-                ..Pose::default()
-            })
-            .iter()
-            .filter(|p| p.rgb == EYE)
-            .map(|p| p.ry)
-            .sum::<f32>()
-        };
-        assert!(eye(0.0) < eye(1.0) / 4.0);
+        let opaque = px.chunks_exact(4).filter(|p| p[3] == 255).count();
+        assert!(opaque > n * n / 4, "most of the middle is solid");
+        let fur = px
+            .chunks_exact(4)
+            .filter(|p| p[3] == 255 && p[0] > 220 && p[1] > 200)
+            .count();
+        assert!(fur > n * n / 10, "the cream fur is there");
     }
 
     #[test]
@@ -293,14 +189,5 @@ mod tests {
     fn write_icon_file() {
         std::fs::create_dir_all("assets").unwrap();
         std::fs::write("assets/swish.ico", ico_bytes()).unwrap();
-        let mut png_bytes = Vec::new();
-        let mut enc = png::Encoder::new(&mut png_bytes, 256, 256);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        enc.write_header()
-            .unwrap()
-            .write_image_data(&icon_rgba(256))
-            .unwrap();
-        std::fs::write("assets/swish.png", png_bytes).unwrap();
     }
 }

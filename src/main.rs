@@ -2,6 +2,7 @@
 #[cfg(not(windows))]
 compile_error!("swish is Windows-only");
 
+mod art;
 mod clean;
 mod cli;
 mod debloat;

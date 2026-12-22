@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/mascot/hero.png" alt="Swish, the cleaning rabbit" width="230"></p>
+
 # Swish: the free, open-source CCleaner alternative for Windows
 
 [![Latest release](https://img.shields.io/github/v/release/slaweally/swish?color=2ec27e)](https://github.com/slaweally/swish/releases/latest)
@@ -5,11 +7,11 @@
 [![CI](https://github.com/slaweally/swish/actions/workflows/ci.yml/badge.svg)](https://github.com/slaweally/swish/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
-Swish cleans junk files, repairs the registry, removes programs together with what they leave behind, controls what starts with Windows, strips Windows 10 and 11 of preinstalled apps and telemetry, and deletes files Windows refuses to delete. It is one 13 MB `swish.exe`. No ads, no upgrade prompts, no bundled software, no tracking, no paid tier.
+Swish cleans junk files, repairs the registry, removes programs together with what they leave behind, controls what starts with Windows, strips Windows 10 and 11 of preinstalled apps and telemetry, and deletes files Windows refuses to delete. It is one 18 MB `swish.exe`. No ads, no upgrade prompts, no bundled software, no tracking, no paid tier.
 
 [Türkçe](README.tr.md) · [Download](https://github.com/slaweally/swish/releases/latest) · [Report a problem](https://github.com/slaweally/swish/issues)
 
-![Swish cleaner page](docs/screenshot-cleaner.png)
+![Swish dashboard](docs/screenshot-dashboard.png)
 
 ## Why use Swish
 
@@ -39,7 +41,7 @@ Based on each project's public feature lists. If something here is out of date, 
 
 ## What it does
 
-![Swish dashboard with the rabbit mascot (sample numbers)](docs/screenshot-dashboard.png)
+![Swish cleaner page](docs/screenshot-cleaner.png)
 
 ![Swish fine-tuning page](docs/screenshot-finetuning.png)
 

@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "wgpu"] }
 glob = "0.3.4"
+image-webp = "0.2.5"
 include_dir = "0.7.4"
 png = "0.18.1"
 regex = "1.13.2"

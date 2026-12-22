@@ -1,10 +1,11 @@
+use crate::art::{self, Art, Clip};
 use crate::clean::{self, Plan, Report};
 use crate::debloat::{self, Rec};
 use crate::deleter::{self, Locker, Outcome};
 use crate::disks;
 use crate::i18n::{self, t, t_or, tf};
 use crate::junk::{self, Leftover, Level};
-use crate::mascot::{self, Pose};
+use crate::mascot;
 use crate::registry::{self, Applied, Finding};
 use crate::rules::{self, Cleaner};
 use crate::settings::{self, Settings};
@@ -65,7 +66,7 @@ pub fn run_deleter(path: PathBuf) {
     );
 }
 
-/// The rabbit on a green disc, drawn from the same shapes as the dashboard mascot.
+/// The mascot head on a green disc (assets/mascot/icon.png).
 fn icon() -> egui::IconData {
     egui::IconData {
         rgba: mascot::icon_rgba(64),
@@ -112,6 +113,13 @@ enum Done {
     Batch(Vec<BatchResult>),
     Removed(junk::Removed),
     Languages(Result<usize, String>),
+}
+
+/// What a page shows next to its title.
+#[derive(Clone, Copy)]
+enum Head {
+    Pose(&'static str),
+    Clip(Clip),
 }
 
 struct Job {
@@ -189,6 +197,7 @@ struct App {
     sys_at: std::time::Instant,
     celebrate: bool,
     celebrate_until: f64,
+    art: Art,
     welcome: bool,
 }
 
@@ -246,6 +255,7 @@ impl App {
             sys_at: std::time::Instant::now(),
             celebrate: false,
             celebrate_until: 0.0,
+            art: Art::new(),
             welcome,
         };
         app.rebuild_cleaners();
@@ -526,9 +536,6 @@ impl App {
             self.disks = disks::list();
             self.disks_at = std::time::Instant::now();
         }
-        if std::mem::take(&mut self.celebrate) {
-            self.celebrate_until = time + 2.4;
-        }
         let k = ease(self.dash_at.elapsed().as_secs_f32() / 1.3);
         let busy = self.job.is_some();
         let (mut scan, mut open_cleaner) = (false, false);
@@ -542,35 +549,55 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(170.0, 170.0), egui::Sense::hover());
+                    let h = 215.0;
                     let left = (self.celebrate_until - time).max(0.0) as f32;
-                    let hop = if left > 0.0 {
-                        (left * 6.0).sin().abs() * 0.10 * (left / 2.4).min(1.0)
-                    } else {
-                        0.0
-                    };
-                    let cheer = if left > 0.0 {
-                        (time * 14.0).sin() as f32 * 6.0
-                    } else {
-                        0.0
-                    };
-                    let pose = Pose {
-                        ear: (time * 1.6).sin() as f32 * 4.0 + cheer,
-                        eyes: blink(time),
-                        dy: -hop + (time * 2.0).sin() as f32 * 0.008,
-                        body: true,
-                    };
-                    let shadow =
-                        egui::vec2(rect.width() * (0.22 - hop * 0.6), rect.height() * 0.025);
-                    ui.painter().add(egui::Shape::ellipse_filled(
-                        egui::pos2(rect.center().x, rect.bottom() - rect.height() * 0.02),
-                        shadow,
-                        egui::Color32::from_black_alpha(if theme::is_dark() { 90 } else { 40 }),
-                    ));
-                    mascot::paint(ui.painter(), rect, &pose);
                     if left > 0.0 {
+                        // the clean-up just finished: the rabbit hops and cheers
+                        let hop = (left * 6.0).sin().abs() * 0.10 * (left / 2.4).min(1.0);
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
+                        if let Some(tex) = self.art.still(&ctx, "done") {
+                            let [tw, th] = tex.resolution();
+                            let size = egui::vec2(h * 0.94 * tw as f32 / th as f32, h * 0.94);
+                            let at = egui::Rect::from_center_size(
+                                egui::pos2(rect.center().x, rect.bottom() - size.y / 2.0 - hop * h),
+                                size,
+                            );
+                            ui.painter().image(
+                                tex.id(),
+                                at,
+                                egui::Rect::from_min_max(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::pos2(1.0, 1.0),
+                                ),
+                                egui::Color32::WHITE,
+                            );
+                        }
                         sparkles(ui.painter(), rect, time, left / 2.4);
+                    } else if let Some((id, uv, ratio)) =
+                        self.art.frame(&ctx, Clip::Dashboard, time)
+                    {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(h * ratio, h), egui::Sense::hover());
+                        ui.painter().image(id, rect, uv, egui::Color32::WHITE);
+                    } else {
+                        // the animation is still being unpacked
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(h * 1.69, h), egui::Sense::hover());
+                        if let Some(tex) = self.art.still(&ctx, "hello") {
+                            let [tw, th] = tex.resolution();
+                            let size = egui::vec2(h * 0.94 * tw as f32 / th as f32, h * 0.94);
+                            let at = egui::Rect::from_center_size(rect.center(), size);
+                            ui.painter().image(
+                                tex.id(),
+                                at,
+                                egui::Rect::from_min_max(
+                                    egui::pos2(0.0, 0.0),
+                                    egui::pos2(1.0, 1.0),
+                                ),
+                                egui::Color32::WHITE,
+                            );
+                        }
                     }
                     ui.vertical(|ui| {
                         ui.add_space(22.0);
@@ -667,7 +694,6 @@ impl App {
         if !self.welcome {
             return;
         }
-        let time = ctx.input(|i| i.time);
         let (mut changed, mut start) = (false, false);
         egui::Window::new(t("welcome.title"))
             .collapsible(false)
@@ -676,18 +702,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.set_max_width(440.0);
                 ui.vertical_centered(|ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(150.0, 150.0), egui::Sense::hover());
-                    mascot::paint(
-                        ui.painter(),
-                        rect,
-                        &Pose {
-                            ear: (time * 1.6).sin() as f32 * 4.0,
-                            eyes: blink(time),
-                            dy: (time * 2.0).sin() as f32 * 0.008,
-                            body: true,
-                        },
-                    );
+                    if let Some(tex) = self.art.still(ctx, "hero") {
+                        art::show_still(ui, tex, 170.0);
+                    }
                 });
                 ui.add(egui::Label::new(t("welcome.body")).wrap());
                 ui.add_space(4.0);
@@ -707,12 +724,19 @@ impl App {
     // ---------------------------------------------------------------- navigation
 
     fn nav(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.add_space(8.0);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(38.0, 38.0), egui::Sense::hover());
-            ui.painter().circle_filled(rect.center(), 19.0, ACCENT());
-            mascot::paint(ui.painter(), rect.shrink(3.0), &Pose::default());
+            if let Some(tex) = self.art.still(&ctx, "icon") {
+                ui.painter().image(
+                    tex.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
             ui.label(
                 RichText::new("Swish")
                     .size(28.0)
@@ -780,12 +804,67 @@ impl App {
         self.spawn_side(ctx, || Done::Startup(startup::list()));
     }
 
+    /// Page title on the left, the mascot (a still pose or an animation) on the right.
+    fn page_head(&mut self, ui: &mut egui::Ui, title: &str, subtitle: &str, head: Head) {
+        let ctx = ui.ctx().clone();
+        let time = ctx.input(|i| i.time);
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_max_width((ui.available_width() - 180.0).max(220.0));
+                theme::title(ui, title, subtitle);
+            });
+            ui.with_layout(
+                egui::Layout::right_to_left(egui::Align::TOP),
+                |ui| match head {
+                    Head::Pose(name) => {
+                        if let Some(tex) = self.art.still(&ctx, name) {
+                            art::show_still(ui, tex, 100.0);
+                        }
+                    }
+                    Head::Clip(clip) => {
+                        if let Some((id, uv, ratio)) = self.art.frame(&ctx, clip, time) {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(124.0 * ratio, 124.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().image(id, rect, uv, egui::Color32::WHITE);
+                        }
+                    }
+                },
+            );
+        });
+    }
+
+    /// Which pose fits a page that scans and then cleans: magnifier while looking, broom while
+    /// cleaning, cheering right after, a wave when there is something to clean, otherwise standing by.
+    fn work_pose(&self, time: f64, scanning: bool, found: bool) -> &'static str {
+        if self.celebrate_until > time {
+            "done"
+        } else if self.job.is_some() {
+            if scanning { "scan" } else { "clean" }
+        } else if found {
+            "hello"
+        } else {
+            "idle"
+        }
+    }
+
     // ---------------------------------------------------------------- cleaner
 
     fn cleaner_page(&mut self, ui: &mut egui::Ui) {
         let busy = self.job.is_some();
         let ctx = ui.ctx().clone();
-        theme::title(ui, &t("cleaner.title"), &t("cleaner.subtitle"));
+        let pose = self.work_pose(
+            ctx.input(|i| i.time),
+            self.plan.is_none(),
+            self.plan.as_ref().is_some_and(|p| !p.is_empty()),
+        );
+        self.page_head(
+            ui,
+            &t("cleaner.title"),
+            &t("cleaner.subtitle"),
+            Head::Pose(pose),
+        );
         egui::Panel::left("options")
             .resizable(true)
             .default_size(340.0)
@@ -873,8 +952,11 @@ impl App {
                 });
                 ui.add_space(6.0);
                 let Some(plan) = self.plan.clone() else {
-                    ui.add_space(40.0);
+                    ui.add_space(16.0);
                     ui.vertical_centered(|ui| {
+                        if let Some(tex) = self.art.still(&ctx, "hero") {
+                            art::show_still(ui, tex, 190.0);
+                        }
                         ui.label(
                             RichText::new(t("cleaner.empty_title"))
                                 .size(18.0)
@@ -975,7 +1057,17 @@ impl App {
     fn registry_page(&mut self, ui: &mut egui::Ui) {
         let busy = self.job.is_some();
         let ctx = ui.ctx().clone();
-        theme::title(ui, &t("registry.title"), &t("registry.subtitle"));
+        let pose = self.work_pose(
+            ui.ctx().input(|i| i.time),
+            !self.reg_scanned,
+            !self.reg.is_empty(),
+        );
+        self.page_head(
+            ui,
+            &t("registry.title"),
+            &t("registry.subtitle"),
+            Head::Pose(pose),
+        );
         ui.horizontal(|ui| {
             if secondary(ui, !busy, &t("registry.scan")).clicked() {
                 self.message.clear();
@@ -1002,6 +1094,10 @@ impl App {
         });
         ui.add_space(6.0);
         if self.reg_scanned && self.reg.is_empty() {
+            let ctx = ui.ctx().clone();
+            if let Some(tex) = self.art.still(&ctx, "done") {
+                art::show_still(ui, tex, 170.0);
+            }
             ui.label(strong(t("registry.none_found")).color(ACCENT()).size(17.0));
         }
         let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -1034,7 +1130,12 @@ impl App {
 
     fn uninstall_page(&mut self, ui: &mut egui::Ui) {
         let busy = self.job.is_some();
-        theme::title(ui, &t("uninstall.title"), &t("uninstall.subtitle"));
+        self.page_head(
+            ui,
+            &t("uninstall.title"),
+            &t("uninstall.subtitle"),
+            Head::Clip(Clip::Uninstall),
+        );
         let count = |store: bool| {
             self.programs
                 .iter()
@@ -1191,7 +1292,12 @@ impl App {
 
     fn tweaks_page(&mut self, ui: &mut egui::Ui) {
         let busy = self.job.is_some();
-        theme::title(ui, &t("tweaks.title"), &t("tweaks.subtitle"));
+        self.page_head(
+            ui,
+            &t("tweaks.title"),
+            &t("tweaks.subtitle"),
+            Head::Pose("hello"),
+        );
         let mut flip = None;
         egui::ScrollArea::vertical()
             .id_salt("tweaks_scroll")
@@ -1343,7 +1449,12 @@ impl App {
     // ---------------------------------------------------------------- startup
 
     fn startup_page(&mut self, ui: &mut egui::Ui) {
-        theme::title(ui, &t("startup.title"), &t("startup.subtitle"));
+        self.page_head(
+            ui,
+            &t("startup.title"),
+            &t("startup.subtitle"),
+            Head::Pose("fast"),
+        );
         if self.startup_loading {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -1473,7 +1584,7 @@ impl App {
 
     fn settings_page(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        theme::title(ui, &t("settings.title"), "");
+        self.page_head(ui, &t("settings.title"), "", Head::Pose("idle"));
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
@@ -2018,9 +2129,22 @@ impl eframe::App for App {
             || self.store_loading
             || self.startup_loading
             || matches!(self.upd, Upd::Installing);
-        let lively = self.page == Page::Dashboard || self.welcome;
+        let time = ctx.input(|i| i.time);
+        if std::mem::take(&mut self.celebrate) {
+            self.celebrate_until = time + 2.4;
+        }
+        // a sprite sheet takes about 30 MB of video memory: keep it only while its page is open
+        if self.page != Page::Dashboard {
+            self.art.release(Clip::Dashboard);
+        }
+        if self.page != Page::Uninstall {
+            self.art.release(Clip::Uninstall);
+        }
+        let lively = matches!(self.page, Page::Dashboard | Page::Uninstall)
+            || self.welcome
+            || self.celebrate_until > time;
         ctx.request_repaint_after(std::time::Duration::from_millis(if lively {
-            33
+            40
         } else if busy {
             100
         } else {
@@ -2196,12 +2320,6 @@ fn ease(t: f32) -> f32 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
-/// 1 most of the time, dips to 0 for a moment every few seconds.
-fn blink(time: f64) -> f32 {
-    let b = ((time % 4.3) - 4.1).max(0.0) / 0.2;
-    1.0 - (b * std::f64::consts::PI).sin().abs() as f32
-}
-
 /// A paw print: one pad and four toes.
 fn paw(p: &egui::Painter, c: egui::Pos2, s: f32, color: egui::Color32) {
     p.add(egui::Shape::ellipse_filled(
@@ -2358,6 +2476,7 @@ struct DeleterApp {
     state: DelState,
     step: Arc<Mutex<String>>,
     result: Arc<Mutex<Option<Outcome>>>,
+    art: Art,
 }
 
 impl DeleterApp {
@@ -2383,6 +2502,7 @@ impl DeleterApp {
             state: DelState::Ready,
             step: Arc::new(Mutex::new(String::new())),
             result: Arc::new(Mutex::new(None)),
+            art: Art::new(),
         }
     }
 }
@@ -2403,7 +2523,20 @@ impl eframe::App for DeleterApp {
                     .inner_margin(egui::Margin::same(22)),
             )
             .show(ui, |ui| {
-                ui.label(strong(t("deleter.title")).size(22.0));
+                let pose = match &self.state {
+                    DelState::Ready => "idle",
+                    DelState::Working => "clean",
+                    DelState::Finished(Outcome::Failed(_)) => "scan",
+                    DelState::Finished(_) => "done",
+                };
+                ui.horizontal(|ui| {
+                    ui.label(strong(t("deleter.title")).size(22.0));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                        if let Some(tex) = self.art.still(&ctx, pose) {
+                            art::show_still(ui, tex, 84.0);
+                        }
+                    });
+                });
                 ui.add_space(6.0);
                 card(ui, |ui| {
                     ui.set_min_width(ui.available_width());

@@ -12,6 +12,10 @@
 
 Add an XML file to `rules/` in the [CleanerML](https://github.com/bleachbit/bleachbit/tree/master/cleaners) format used by BleachBit. Look at `rules/system.xml` for a short example. Rules that remove personal data or cannot be undone need a `<warning>` element: they are then off by default. Run `cargo test` (every rule file must parse) and `swish scan --only=<your.option>` to preview.
 
+## Mascot artwork
+
+The pictures in `assets/mascot/` were cut out with `cargo run --release --example cutout -- grey|white|green <in.png> <out.png> [scale_div [x y w h]]`. If you add a new pose, remove its background with the same tool so every picture has a clean transparent edge, and keep it under 150 KB.
+
 ## Code
 
 - `cargo clippy --all-targets -- -D warnings` and `cargo test` must pass.
