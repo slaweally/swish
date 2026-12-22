@@ -14,9 +14,13 @@ Add an XML file to `rules/` in the [CleanerML](https://github.com/bleachbit/blea
 
 ## Mascot artwork
 
-The pictures in `assets/mascot/` were cut out with `cargo run --release --example cutout -- grey|white|green <in.png> <out.png> [scale_div [x y w h]]`. If you add a new pose, remove its background with the same tool so every picture has a clean transparent edge, and keep it under 150 KB.
+The pictures in `assets/mascot/` were cut out with `cargo run --release --example cutout -- grey|white|green <in.png> <out.png> [scale_div [x y w h]]`. If you add a new pose, remove its background with the same tool so every picture has a clean transparent edge, and keep it small.
 
 ## Code
 
 - `cargo clippy --all-targets -- -D warnings` and `cargo test` must pass.
 - This tool deletes files and registry keys. A change that deletes something new needs a test that proves it removes what it should and leaves its neighbours alone. Prefer the Recycle Bin or a backup when the user could want the data back.
+
+## Screenshots
+
+Set `SWISH_DEMO=1` before starting Swish to show made-up drives and hardware, so pictures do not leak your own PC.

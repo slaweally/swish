@@ -1,5 +1,5 @@
 name: Release
-# Push a tag such as v0.1.0 and this builds swish.exe, an MSI and a zip, writes SHA-256 files
+# Push a tag such as v0.2.0 and this builds swish.exe, an MSI and a zip, writes SHA-256 files
 # for each (the in-app updater checks them) and attaches everything to a GitHub release.
 on:
   push:
