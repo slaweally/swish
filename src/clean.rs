@@ -339,6 +339,11 @@ pub fn scan(cleaners: &[Cleaner], selected: &HashSet<String>, progress: &dyn Fn(
     plan
 }
 
+/// True only when the path is really gone. "Access denied" also fails the lookup but means it is still there.
+fn is_gone(p: &std::path::Path) -> bool {
+    matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Cleans everything in the plan. Registry keys are backed up first.
 /// Splits on spaces but keeps "quoted text" together.
 fn split_args(s: &str) -> Vec<String> {
@@ -414,7 +419,7 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
     }
     // a command (e.g. rmdir for Windows.old) may have finished what the file step could not
     for (p, size) in failed_items {
-        if std::fs::symlink_metadata(p).is_err() {
+        if is_gone(p) {
             r.failed -= 1;
             r.freed += size;
         }
@@ -503,5 +508,14 @@ mod windows_old_tests {
             "neighbour untouched"
         );
         let _ = fs::remove_dir_all(&sb);
+    }
+
+    #[test]
+    fn only_a_missing_path_counts_as_gone() {
+        let dir = std::env::temp_dir().join("swish_gone_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!is_gone(&dir));
+        assert!(is_gone(&dir.join("nothing-here")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
