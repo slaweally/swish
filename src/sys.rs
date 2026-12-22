@@ -59,3 +59,20 @@ pub fn relaunch_as_admin() -> bool {
     };
     r as usize > 32
 }
+
+/// Size of the desktop minus the taskbar, in pixels, to pick a window size that fits.
+pub fn work_area() -> Option<(f32, f32)> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: SPI_GETWORKAREA writes one RECT into the pointer we pass
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut RECT as *mut _, 0) } != 0;
+    (ok && r.right > r.left && r.bottom > r.top)
+        .then(|| ((r.right - r.left) as f32, (r.bottom - r.top) as f32))
+}

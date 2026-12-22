@@ -7,6 +7,10 @@ The files in `rules/` (except `system.xml`) are cleaner definitions from
 and contributors, GPL-3.0-or-later), copied unchanged. Thank you to the BleachBit
 authors for years of work collecting what each program leaves behind.
 
+The mascot pictures and animations in `assets/mascot/` are original artwork made for Swish
+and are released under the same license as the program (GPL-3.0-or-later). `examples/cutout.rs`
+is the small tool that removed their backgrounds.
+
 The way Swish scores leftovers of uninstalled programs, how it reads startup entries and
 how it builds silent uninstall commands for MSI, Inno Setup and NSIS follows ideas studied in
 [Bulk Crap Uninstaller](https://github.com/BCUninstaller/Bulk-Crap-Uninstaller)

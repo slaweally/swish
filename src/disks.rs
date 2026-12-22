@@ -25,6 +25,21 @@ impl Disk {
 
 /// Internal drives only: network and removable drives can stall for seconds when they are not ready.
 pub fn list() -> Vec<Disk> {
+    // made-up drives for screenshots, so no real volume names end up in public pictures
+    if std::env::var_os("SWISH_DEMO").is_some() {
+        const GB: u64 = 1 << 30;
+        let d = |l: &str, n: &str, total: u64, free: u64| Disk {
+            letter: l.into(),
+            label: n.into(),
+            total: total * GB,
+            free: free * GB,
+        };
+        return vec![
+            d("C:", "Windows", 476, 118),
+            d("D:", "Games", 931, 612),
+            d("E:", "Backup", 1862, 150),
+        ];
+    }
     const DRIVE_FIXED: u32 = 3;
     // SAFETY: plain queries with NUL-terminated paths and correctly sized buffers
     unsafe {

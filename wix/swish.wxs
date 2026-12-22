@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Windows Installer package for Swish, built by .github/workflows/release.yml with WiX v4:
-       wix build wix/swish.wxs -d Version=0.1.0 -d Exe=target/release/swish.exe -o swish.msi
+       wix build wix/swish.wxs -d Version=0.2.0 -d Exe=target/release/swish.exe -o swish.msi
      Installs per machine to C:\Program Files\Swish and adds a Start menu shortcut. A newer MSI
      replaces the old one (this is how the in-app updater updates an installed copy). -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
