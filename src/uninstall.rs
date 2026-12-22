@@ -282,6 +282,18 @@ pub fn leftovers(p: &Program, all: &[Program]) -> Vec<Leftover> {
 }
 
 /// Runs the program's own uninstaller and waits for it. `silent` uses the quiet command when one is known.
+/// Remove-AppxPackage reports failure through its exit code; that must not look like success.
+fn store_result(s: std::process::ExitStatus) -> Result<std::process::ExitStatus, String> {
+    if s.success() {
+        Ok(s)
+    } else {
+        Err(format!(
+            "Windows could not remove the app (exit code {})",
+            s.code().unwrap_or(-1)
+        ))
+    }
+}
+
 pub fn run_uninstaller(p: &Program, silent: bool) -> Result<std::process::ExitStatus, String> {
     if p.kind == Kind::Store {
         if crate::debloat::is_protected(&p.app_id) {
@@ -306,7 +318,8 @@ pub fn run_uninstaller(p: &Program, silent: bool) -> Result<std::process::ExitSt
             &cmd,
         ]))
         .status()
-        .map_err(|e| e.to_string());
+        .map_err(|e| e.to_string())
+        .and_then(store_result);
     }
     if p.installer_missing {
         return Err("the uninstaller file no longer exists".into());
@@ -428,5 +441,12 @@ mod store_tests {
         assert_eq!(v[0].app_id, "Microsoft.BingWeather");
         assert!(v[0].icon.is_empty());
         assert!(parse_store(b"not json").is_empty());
+    }
+
+    #[test]
+    fn a_failed_store_removal_is_an_error() {
+        use std::os::windows::process::ExitStatusExt;
+        assert!(store_result(std::process::ExitStatus::from_raw(0)).is_ok());
+        assert!(store_result(std::process::ExitStatus::from_raw(1)).is_err());
     }
 }
