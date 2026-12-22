@@ -33,7 +33,7 @@ jobs:
           Compress-Archive -Path $name -DestinationPath "dist\$name.zip"
           # MSI
           dotnet tool install --global wix --version 4.0.5
-          wix build wix\swish.wxs -d Version=$ver -d Exe=target\release\swish.exe -o "dist\swish-$ver-x64.msi"
+          wix build wix\swish.wxs -d Version=$ver -d Exe=target\release\swish.exe -pdbtype none -o "dist\swish-$ver-x64.msi"
           if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
           # one .sha256 file per asset, named <asset>.sha256 (the updater looks them up by that name)
           Get-ChildItem dist -File | Where-Object { $_.Extension -ne ".sha256" } | ForEach-Object {
