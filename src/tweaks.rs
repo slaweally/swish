@@ -20,7 +20,7 @@ pub enum Off {
     /// Remove the value: Windows then uses its default.
     Delete,
     Dword(u32),
-    /// Remove a whole key (and what is below it).
+    /// Remove the key the tweak created, up to this ancestor, as long as each one is empty.
     RemoveKey(&'static str),
 }
 
@@ -475,11 +475,28 @@ fn remove_value(s: &Set) -> Result<(), String> {
     }
 }
 
-fn remove_key(h: Hive, path: &str) -> Result<(), String> {
-    match root(h).delete_subkey_all(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
+/// Removes the key a tweak created, then its parents up to `top`, but only while they are empty.
+/// Keys another program added next to ours are left alone.
+fn remove_key(h: Hive, from: &str, top: &str) -> Result<(), String> {
+    let mut path = from.to_string();
+    loop {
+        match root(h).open_subkey(&path) {
+            Ok(k) if k.enum_keys().next().is_some() => return Ok(()), // someone else's subkey is here
+            Ok(_) => match root(h).delete_subkey(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+        if path.eq_ignore_ascii_case(top) {
+            return Ok(());
+        }
+        match path.rfind('\\') {
+            Some(i) if path.len() > top.len() => path.truncate(i),
+            _ => return Ok(()),
+        }
     }
 }
 
@@ -488,7 +505,7 @@ fn restore(s: &Set, prev: &Option<Cur>) -> Result<(), String> {
     match prev {
         Some(v) => write(s, v),
         None => match s.off {
-            Off::RemoveKey(p) => remove_key(s.hive, p),
+            Off::RemoveKey(p) => remove_key(s.hive, s.key, p),
             _ => remove_value(s),
         },
     }
@@ -499,7 +516,7 @@ fn to_default(s: &Set) -> Result<(), String> {
     match s.off {
         Off::Delete => remove_value(s),
         Off::Dword(d) => write(s, &Cur::D(d)),
-        Off::RemoveKey(p) => remove_key(s.hive, p),
+        Off::RemoveKey(p) => remove_key(s.hive, s.key, p),
     }
 }
 
@@ -657,6 +674,9 @@ mod tests {
         ],
     };
 
+    /// Both tests below use the same scratch key, so they must not run at the same time.
+    static SCRATCH_KEY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn clean() {
         let _ = root(Hive::Cu).delete_subkey_all(KEY);
     }
@@ -664,6 +684,7 @@ mod tests {
     /// Runs on a scratch key under HKEY_CURRENT_USER only; the real tweaks are never applied by tests.
     #[test]
     fn a_tweak_restores_what_the_user_had() {
+        let _g = SCRATCH_KEY.lock().unwrap_or_else(|e| e.into_inner());
         clean();
         let (k, _) = root(Hive::Cu).create_subkey(format!(r"{KEY}\A")).unwrap();
         k.set_value("mine", &7u32).unwrap(); // a value the user set by hand
@@ -692,6 +713,27 @@ mod tests {
             "the key we created is removed"
         );
         assert!(load_saved(&rec).is_empty());
+        clean();
+        let _ = std::fs::remove_file(&rec);
+    }
+
+    #[test]
+    fn turning_a_tweak_off_keeps_keys_it_did_not_create() {
+        let _g = SCRATCH_KEY.lock().unwrap_or_else(|e| e.into_inner());
+        clean();
+        let rec = std::env::temp_dir().join("swish_tweak_test3.json");
+        let _ = std::fs::remove_file(&rec);
+        run(&SCRATCH, true, &rec, false).unwrap();
+        // another program adds its own key next to ours
+        root(Hive::Cu)
+            .create_subkey(format!(r"{KEY}\Menu\Foreign"))
+            .unwrap();
+        run(&SCRATCH, false, &rec, false).unwrap();
+        assert!(!key_exists(r"Software\SwishTweakTest\Menu\InprocServer32"));
+        assert!(
+            key_exists(r"Software\SwishTweakTest\Menu\Foreign"),
+            "the other program's key survives"
+        );
         clean();
         let _ = std::fs::remove_file(&rec);
     }
