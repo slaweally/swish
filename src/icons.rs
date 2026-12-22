@@ -26,11 +26,30 @@ pub fn split_spec(spec: &str) -> Option<(String, i32)> {
 /// Loads the icon a `DisplayIcon` value or a PNG path points to. None if there is none to show.
 pub fn load(spec: &str) -> Option<Rgba> {
     let (path, idx) = split_spec(spec)?;
+    if !on_fixed_drive(&path) {
+        return None; // a dead network drive can block this thread for a long time
+    }
     if path.to_lowercase().ends_with(".png") {
         from_png(Path::new(&path))
     } else {
         from_exe(&path, idx)
     }
+}
+
+/// True for paths on a local fixed drive (C:\...). Network, removable and unknown paths are skipped.
+fn on_fixed_drive(path: &str) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let b = path.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || (b[2] != b'\\' && b[2] != b'/')
+    {
+        return false;
+    }
+    let root: Vec<u16> = format!("{}:\\", b[0] as char)
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: NUL-terminated drive root
+    unsafe { GetDriveTypeW(root.as_ptr()) == 3 } // DRIVE_FIXED
 }
 
 fn from_exe(path: &str, idx: i32) -> Option<Rgba> {
@@ -275,5 +294,14 @@ mod tests {
         assert_eq!((small.w, small.h, small.px.len()), (4, 4, 64));
         assert!(from_png(&write("huge.png", 600, 600)).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_local_fixed_drives_are_read_for_icons() {
+        assert!(!on_fixed_drive(r"\\server\share\app.exe"));
+        assert!(!on_fixed_drive("app.exe"));
+        assert!(!on_fixed_drive("1:\\app.exe"));
+        let sys = std::env::var("SystemRoot").unwrap();
+        assert!(on_fixed_drive(&sys));
     }
 }
