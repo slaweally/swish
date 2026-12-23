@@ -505,4 +505,6 @@
   "cleaner.closing": "Closing programs...",
   "cleaner.close_failed": "Could not close: {apps}. Their caches were left alone.",
   "cleaner.reopen": "Open the closed programs again"
+,
+  "cleaner.tidied": "{n} database or settings file(s) were tidied; their files got {size} smaller."
 }

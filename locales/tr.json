@@ -505,4 +505,6 @@
   "cleaner.closing": "Programlar kapatılıyor...",
   "cleaner.close_failed": "Kapatılamadı: {apps}. Önbelleklerine dokunulmadı.",
   "cleaner.reopen": "Kapatılan programları yeniden aç"
+,
+  "cleaner.tidied": "{n} veritabanı veya ayar dosyası düzenlendi; dosyaları toplam {size} küçüldü."
 }

@@ -476,6 +476,18 @@ impl App {
                         tf("cleaner.backup", &[("path", &d.display().to_string())])
                     );
                 }
+                if r.db_count > 0 {
+                    m += &format!(
+                        " {}",
+                        tf(
+                            "cleaner.tidied",
+                            &[
+                                ("n", &r.db_count.to_string()),
+                                ("size", &fmt_size(r.db_saved))
+                            ]
+                        )
+                    );
+                }
                 if let Some(l) = &r.log {
                     m += &format!(
                         " {}",

@@ -55,6 +55,9 @@ pub struct Report {
     pub backup: Option<PathBuf>,
     pub recycle: Option<bool>,
     pub rows: usize,
+    /// Databases that were rewritten and how many bytes that saved.
+    pub db_count: usize,
+    pub db_saved: u64,
     /// The action log of this run.
     pub log: Option<PathBuf>,
 }
@@ -512,8 +515,15 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
             i + 1,
             plan.tasks.len()
         ));
+        let before = fs::metadata(p).map(|m| m.len()).unwrap_or(0);
         match kind.apply(p) {
-            Ok(n) => r.rows += n,
+            Ok(n) => {
+                r.rows += n;
+                // measured from the file system, not estimated
+                let after = fs::metadata(p).map(|m| m.len()).unwrap_or(before);
+                r.db_count += 1;
+                r.db_saved += before.saturating_sub(after);
+            }
             Err(_) => r.failed += 1, // in use or damaged: left as it was
         }
     }
