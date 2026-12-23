@@ -16,6 +16,8 @@ pub struct Settings {
     pub theme: String,
     /// The first-start screen has been shown.
     pub welcomed: bool,
+    /// The setup window was shown and "run portable" was chosen, so it does not come back.
+    pub install_asked: bool,
 }
 
 impl Default for Settings {
@@ -27,6 +29,7 @@ impl Default for Settings {
             custom_folders: vec![],
             theme: "system".into(),
             welcomed: false,
+            install_asked: false,
         }
     }
 }

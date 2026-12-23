@@ -2,7 +2,7 @@
 use winreg::RegKey;
 use winreg::enums::*;
 
-const KEYS: [&str; 2] = [
+pub const KEYS: [&str; 2] = [
     r"Software\Classes\*\shell\SwishDeleter",
     r"Software\Classes\Directory\shell\SwishDeleter",
 ];
@@ -14,7 +14,11 @@ pub fn is_installed() -> bool {
 }
 
 pub fn install(label: &str) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+    install_for(label, &std::env::current_exe()?)
+}
+
+/// Registers the menu entry for `exe` (the installer points it at the installed copy).
+pub fn install_for(label: &str, exe: &std::path::Path) -> std::io::Result<()> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     for key in KEYS {
         let (k, _) = hkcu.create_subkey(key)?;

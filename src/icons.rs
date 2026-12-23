@@ -29,10 +29,33 @@ pub fn load(spec: &str) -> Option<Rgba> {
     if !on_fixed_drive(&path) {
         return None; // a dead network drive can block this thread for a long time
     }
-    if path.to_lowercase().ends_with(".png") {
+    let mut icon = if path.to_lowercase().ends_with(".png") {
         from_png(Path::new(&path))
     } else {
         from_exe(&path, idx)
+    }?;
+    plate_white_glyph(&mut icon);
+    Some(icon)
+}
+
+/// Store "unplated" logos (codec extensions, Realtek Audio Control...) are white shapes on a see-through
+/// background: on a light list they look like a blank sheet. Put them on a blue plate instead.
+fn plate_white_glyph(i: &mut Rgba) {
+    let (mut opaque, mut white) = (0usize, 0usize);
+    for p in i.px.chunks_exact(4).filter(|p| p[3] > 0) {
+        opaque += 1;
+        white += (p[0] > 235 && p[1] > 235 && p[2] > 235) as usize;
+    }
+    if opaque == 0 || white * 100 < opaque * 95 {
+        return;
+    }
+    const PLATE: [u32; 3] = [50, 100, 170];
+    for p in i.px.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + PLATE[c] * (255 - a)) / 255) as u8;
+        }
+        p[3] = 255;
     }
 }
 
@@ -255,6 +278,24 @@ mod tests {
             "not fully transparent"
         );
         assert!(load(r"C:\definitely\not\here.exe").is_none());
+    }
+
+    #[test]
+    fn a_white_glyph_gets_a_plate_but_a_coloured_icon_does_not() {
+        let mut white = Rgba {
+            w: 2,
+            h: 1,
+            px: vec![255, 255, 255, 255, 0, 0, 0, 0],
+        };
+        plate_white_glyph(&mut white);
+        assert_eq!(white.px, vec![255, 255, 255, 255, 50, 100, 170, 255]);
+        let mut red = Rgba {
+            w: 1,
+            h: 1,
+            px: vec![200, 10, 10, 255],
+        };
+        plate_white_glyph(&mut red);
+        assert_eq!(red.px, vec![200, 10, 10, 255]);
     }
 
     #[test]

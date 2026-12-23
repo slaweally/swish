@@ -19,8 +19,7 @@ Nothing is deleted until you have seen the list. Registry keys are saved to `.re
 
 Get the latest build from the [Releases page](https://github.com/slaweally/swish/releases/latest):
 
-- **`swish.exe`** is the portable version. Download it and run it, nothing to install.
-- **`swish-…-x64.msi`** installs Swish with a Start menu entry and an uninstaller.
+- **`swish.exe`**: download it and run it. A setup window offers **Install** (Start menu entry, Settings > Apps uninstaller) or **Run portable** (nothing is installed).
 
 The exe is not code-signed yet, so Windows SmartScreen may warn you the first time. Each file has a `.sha256` next to it if you want to check the download.
 
