@@ -26,6 +26,20 @@ const STORE_TEMP: [&str; 3] = ["TempState", r"AC\INetCache", r"AC\Temp"];
 
 /// Folder names that are caches in most programs but could be something else in a few: offered
 /// separately, and not ticked by default.
+/// Programs bundled inside many apps. They are not offered for closing.
+const SHARED_RUNTIMES: [&str; 10] = [
+    "node.exe",
+    "python.exe",
+    "pythonw.exe",
+    "java.exe",
+    "javaw.exe",
+    "dotnet.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "conhost.exe",
+];
+
 const GENERIC: [&str; 4] = ["Cache", "Caches", "Temp", "Tmp"];
 
 pub fn discovered() -> Vec<Cleaner> {
@@ -203,7 +217,11 @@ fn chromium_app(app: &Path, app_name: &str, id: String) -> Option<Cleaner> {
                 rd.flatten()
                     .map(|e| name(&e.path()).to_lowercase())
                     .filter(|n| {
-                        n.ends_with(".exe") && !n.contains("uninst") && !n.starts_with("update")
+                        n.ends_with(".exe")
+                            && !n.contains("uninst")
+                            && !n.starts_with("update")
+                            // shared runtimes serve many programs: closing them would hit unrelated work
+                            && !SHARED_RUNTIMES.contains(&n.as_str())
                     }),
             );
         }
@@ -348,6 +366,13 @@ mod tests {
         let plan = clean::scan(&found, &sel, &|_| {});
         let rep = clean::apply(&plan, &|_| {});
         assert_eq!(rep.failed, 0);
+        // the action log names exactly what was deleted, and never a kept file
+        let log = fs::read_to_string(rep.log.as_ref().expect("a log is written")).unwrap();
+        assert!(
+            log.contains("deleted\t") && log.contains("Cache_Data"),
+            "{log}"
+        );
+        assert!(!log.contains("KEEP1") && !log.contains("game.sav"), "{log}");
         for gone in [
             r"Roaming\Chatty\Cache\Cache_Data\c",
             r"Roaming\Chatty\GPUCache\a",

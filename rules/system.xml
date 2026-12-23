@@ -74,10 +74,16 @@
   <option id="shader_cache">
     <label>Graphics shader cache</label>
     <description>DirectX, NVIDIA and AMD shader caches. Games rebuild them, so the first start is slower.</description>
+    <warning>Games compile their shaders again on the first start and may stutter for a short while.</warning>
     <action command="delete" search="walk.all" path="%LocalAppData%\D3DSCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\NVIDIA\DXCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\NVIDIA\GLCache"/>
     <action command="delete" search="walk.all" path="%LocalAppData%\AMD\DxCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\AMD\VkCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\AMD\GLCache"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Intel\ShaderCache"/>
+    <action command="delete" search="walk.all" path="%AppData%\NVIDIA\ComputeCache"/>
+    <action command="delete" search="walk.all" path="%CommonAppData%\NVIDIA Corporation\NV_Cache"/>
   </option>
   <option id="jump_lists">
     <label>Taskbar jump lists</label>

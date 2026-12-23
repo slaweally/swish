@@ -140,6 +140,20 @@ fn run_sqlite(kind: &Special, path: &Path, apply: bool) -> Result<usize, String>
         .map_err(|e| e.to_string())?;
     // overwrite deleted content with zeros so it cannot be carved out of the file
     conn.pragma_update(None, "secure_delete", "ON").ok();
+    // never touch a database that is already damaged, and never start a rewrite the disk cannot hold
+    // (VACUUM needs about the file's size in free space)
+    if apply {
+        let ok: String = conn
+            .query_row("pragma quick_check(1)", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if ok != "ok" {
+            return Err("database check failed".into());
+        }
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if free_bytes(path).is_some_and(|f| f < size.saturating_mul(2).saturating_add(1 << 20)) {
+            return Err("not enough free disk space".into());
+        }
+    }
     let e = |e: rusqlite::Error| e.to_string();
     let m = |t: &str| has(&conn, "main", t);
 
@@ -417,6 +431,25 @@ fn clean_office(path: &Path, apply: bool) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Free bytes on the drive that holds `path`.
+fn free_bytes(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let dir = path.parent()?;
+    let w: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut free = 0u64;
+    // SAFETY: NUL-terminated path; only the first out value is wanted
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            w.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(free)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +459,39 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn vacuum_shrinks_the_file_keeps_the_data_and_skips_a_damaged_database() {
+        let d = scratch("vacuum");
+        let db = d.join("big.sqlite");
+        let c = Connection::open(&db).unwrap();
+        c.execute_batch("create table t(id integer primary key, v text)")
+            .unwrap();
+        c.execute_batch("begin").unwrap();
+        for i in 0..4000 {
+            c.execute("insert into t(v) values (?1)", [format!("{i:0>200}")])
+                .unwrap();
+        }
+        c.execute_batch("commit").unwrap();
+        c.execute("delete from t where id > 10", []).unwrap();
+        drop(c);
+        let before = fs::metadata(&db).unwrap().len();
+        Special::Vacuum.apply(&db).unwrap();
+        let after = fs::metadata(&db).unwrap().len();
+        assert!(after < before / 2, "{before} -> {after}");
+        let c = Connection::open(&db).unwrap();
+        let n: i64 = c
+            .query_row("select count(*) from t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 10, "the kept rows are still there");
+        drop(c);
+        // a file that is not a database is refused and left as it was
+        let bad = d.join("bad.sqlite");
+        fs::write(&bad, vec![7u8; 5000]).unwrap();
+        assert!(Special::Vacuum.apply(&bad).is_err());
+        assert_eq!(fs::read(&bad).unwrap(), vec![7u8; 5000]);
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -20,7 +20,7 @@ use crate::tweaks;
 use crate::uninstall::{self, Kind, Program};
 use crate::update::{self, Release, Stage};
 use crate::util::fmt_size;
-use crate::{shell, sys};
+use crate::{closer, shell, sys};
 use eframe::egui::{self, RichText};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -88,6 +88,7 @@ fn icon() -> egui::IconData {
 enum Page {
     Dashboard,
     Cleaner,
+    DiskMap,
     Registry,
     Uninstall,
     Startup,
@@ -122,6 +123,10 @@ enum Done {
     Batch(Vec<BatchResult>),
     Removed(junk::Removed),
     Languages(Result<usize, String>),
+    /// Programs still running after a close request, and where the closed ones lived.
+    Closed(Vec<String>, Vec<PathBuf>),
+    Memory(crate::memory::Freed),
+    DiskMap(crate::diskmap::Result),
 }
 
 /// What a page shows next to its title.
@@ -141,6 +146,8 @@ enum Ask {
     RegFix,
     Uninstall,
     Debloat,
+    CloseApps,
+    ForceClose,
 }
 
 enum UpdMsg {
@@ -161,6 +168,21 @@ struct App {
     settings: Settings,
     job: Option<Job>,
     ask: Option<Ask>,
+    /// The user ticked "I understand" for risky options in the clean confirmation.
+    confirm_risky: bool,
+    /// Programs offered in the "close and clean" dialog, each with its tick.
+    close_pick: Vec<(String, bool)>,
+    /// Programs that did not close politely.
+    force_list: Vec<String>,
+    /// Where the programs we closed lived, to open them again.
+    closed_paths: Vec<PathBuf>,
+    /// Scan again as soon as the current job is done.
+    pending_scan: bool,
+    /// Disk map: folder to scan, last result, tab (false = folders) and the live progress counters.
+    dm_root: String,
+    dm_result: Option<Arc<crate::diskmap::Result>>,
+    dm_files_tab: bool,
+    dm_seen: Arc<std::sync::atomic::AtomicU64>,
     message: String,
 
     cleaners: Arc<Vec<Cleaner>>,
@@ -231,6 +253,17 @@ impl App {
             settings,
             job: None,
             ask: None,
+            confirm_risky: false,
+            close_pick: vec![],
+            force_list: vec![],
+            closed_paths: vec![],
+            pending_scan: false,
+            dm_root: std::env::var("SystemDrive")
+                .map(|d| format!("{d}\\"))
+                .unwrap_or_else(|_| "C:\\".into()),
+            dm_result: None,
+            dm_files_tab: false,
+            dm_seen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             message: String::new(),
             cleaners: Arc::new(vec![]),
             sel: HashSet::new(),
@@ -306,6 +339,30 @@ impl App {
         app
     }
 
+    /// "Cleaner: option" in the user's language for a result line id such as "system.tmp".
+    fn group_name(&self, gid: &str) -> String {
+        let (cid, oid) = gid.split_once('.').unwrap_or((gid, ""));
+        let Some(c) = self.cleaners.iter().find(|c| c.id == cid) else {
+            return gid.to_string();
+        };
+        let o = c.options.iter().find(|o| o.id == oid);
+        format!(
+            "{}: {}",
+            t_or(&format!("rule.{cid}"), &c.label),
+            o.map(|o| i18n::rule_label(gid, &o.label))
+                .unwrap_or_default()
+        )
+    }
+
+    fn group_is_risky(&self, gid: &str) -> bool {
+        let (cid, oid) = gid.split_once('.').unwrap_or((gid, ""));
+        self.cleaners
+            .iter()
+            .find(|c| c.id == cid)
+            .and_then(|c| c.options.iter().find(|o| o.id == oid))
+            .is_some_and(|o| o.risky)
+    }
+
     fn rebuild_cleaners(&mut self) {
         let mut v = rules::load();
         v.extend(crate::discover::discovered());
@@ -368,6 +425,9 @@ impl App {
         if let Some(d) = self.job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
             self.job = None;
             self.finish(d);
+            if std::mem::take(&mut self.pending_scan) {
+                self.start_scan(ctx);
+            }
         }
         while let Ok(d) = self.side_rx.try_recv() {
             self.finish(d);
@@ -430,6 +490,25 @@ impl App {
                         tf("cleaner.backup", &[("path", &d.display().to_string())])
                     );
                 }
+                if r.db_count > 0 {
+                    m += &format!(
+                        " {}",
+                        tf(
+                            "cleaner.tidied",
+                            &[
+                                ("n", &r.db_count.to_string()),
+                                ("size", &fmt_size(r.db_saved))
+                            ]
+                        )
+                    );
+                }
+                if let Some(l) = &r.log {
+                    m += &format!(
+                        " {}",
+                        tf("cleaner.log", &[("path", &l.display().to_string())])
+                    );
+                }
+                m += &format!(" {}", t("cleaner.done_note"));
                 self.message = m;
                 self.plan = None;
             }
@@ -513,6 +592,34 @@ impl App {
                     ],
                 );
                 self.lefts = None;
+            }
+            Done::DiskMap(r) => {
+                self.message = String::new();
+                self.dm_result = Some(Arc::new(r));
+            }
+            Done::Memory(f) => {
+                // the number is measured; the note says what it means so nobody reads it as a speed-up
+                self.message = tf(
+                    "memory.done",
+                    &[("n", &f.trimmed.to_string()), ("size", &fmt_size(f.bytes))],
+                );
+            }
+            Done::Closed(left, paths) => {
+                self.closed_paths.extend(paths);
+                self.closed_paths.sort();
+                self.closed_paths.dedup();
+                if left.is_empty() {
+                    self.force_list.clear();
+                    self.pending_scan = true; // everything closed: look again, now the caches can be cleaned
+                } else if self.ask.is_none() && self.force_list.is_empty() {
+                    // some did not close by themselves: killing them is a separate, explicit decision
+                    self.force_list = left;
+                    self.ask = Some(Ask::ForceClose);
+                } else {
+                    self.force_list.clear();
+                    self.message = tf("cleaner.close_failed", &[("apps", &left.join(", "))]);
+                    self.pending_scan = true;
+                }
             }
             Done::Languages(r) => {
                 self.langs = i18n::available();
@@ -867,6 +974,7 @@ impl App {
         for (p, key) in [
             (Page::Dashboard, "nav.dashboard"),
             (Page::Cleaner, "nav.cleaner"),
+            (Page::DiskMap, "nav.diskmap"),
             (Page::Registry, "nav.registry"),
             (Page::Uninstall, "nav.uninstall"),
             (Page::Startup, "nav.startup"),
@@ -1057,14 +1165,31 @@ impl App {
                     {
                         self.start_scan(&ctx);
                     }
+                    if secondary(ui, !busy, &t("memory.free"))
+                        .on_hover_text(t("memory.help"))
+                        .clicked()
+                    {
+                        self.spawn(&ctx, |p| {
+                            p(&t("memory.working"));
+                            Done::Memory(crate::memory::free_memory())
+                        });
+                    }
                     let ready = self.plan.as_ref().is_some_and(|p| !p.is_empty());
                     if primary(ui, !busy && ready, &t("cleaner.run"))
                         .on_disabled_hover_text(t("cleaner.run_disabled"))
                         .clicked()
                     {
+                        self.confirm_risky = false;
                         self.ask = Some(Ask::Clean);
                     }
                 });
+                if !self.closed_paths.is_empty()
+                    && secondary(ui, !busy, &t("cleaner.reopen")).clicked()
+                {
+                    for p in std::mem::take(&mut self.closed_paths) {
+                        let _ = std::process::Command::new(p).spawn();
+                    }
+                }
                 ui.add_space(6.0);
                 let Some(plan) = self.plan.clone() else {
                     ui.add_space(16.0);
@@ -1092,6 +1217,20 @@ impl App {
                         RichText::new(tf("cleaner.skipped_open", &[("name", &name), ("exe", exe)]))
                             .color(WARN()),
                     );
+                }
+                // only programs named in a rule file, and never system or security programs
+                let mut closable: Vec<String> = plan
+                    .skipped
+                    .iter()
+                    .map(|(_, e)| e.clone())
+                    .filter(|e| closer::allowed(e))
+                    .collect();
+                closable.sort();
+                closable.dedup();
+                if !closable.is_empty() && secondary(ui, !busy, &t("cleaner.close_apps")).clicked()
+                {
+                    self.close_pick = closable.into_iter().map(|e| (e, false)).collect();
+                    self.ask = Some(Ask::CloseApps);
                 }
                 card(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -1598,6 +1737,170 @@ impl App {
         }
     }
 
+    // ---------------------------------------------------------------- disk map
+
+    fn start_diskmap(&mut self, ctx: &egui::Context, root: PathBuf) {
+        self.dm_root = root.display().to_string();
+        let seen = self.dm_seen.clone();
+        seen.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.dm_result = None;
+        self.spawn(ctx, move |p| {
+            p(&t("diskmap.scanning"));
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            Done::DiskMap(crate::diskmap::scan(&root, &seen, &stop))
+        });
+    }
+
+    fn diskmap_page(&mut self, ui: &mut egui::Ui) {
+        let busy = self.job.is_some();
+        let ctx = ui.ctx().clone();
+        let time = ctx.input(|i| i.time);
+        let pose = self.work_pose(time, true, self.dm_result.is_some());
+        self.page_head(
+            ui,
+            &t("diskmap.title"),
+            &t("diskmap.subtitle"),
+            Head::Pose(pose),
+        );
+        let mut go: Option<PathBuf> = None;
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.dm_root)
+                    .desired_width((ui.available_width() - 480.0).max(160.0)),
+            );
+            if secondary(ui, !busy, &t("install.browse")).clicked()
+                && let Some(p) = rfd::FileDialog::new().pick_folder()
+            {
+                self.dm_root = p.display().to_string();
+            }
+            let root = PathBuf::from(&self.dm_root);
+            if primary(ui, !busy && root.is_dir(), &t("diskmap.scan")).clicked() {
+                go = Some(root.clone());
+            }
+            let up = root.parent().map(std::path::Path::to_path_buf);
+            if secondary(ui, !busy && up.is_some(), &t("diskmap.up")).clicked() {
+                go = up;
+            }
+        });
+        if let Some(root) = go.take() {
+            self.start_diskmap(&ctx, root);
+        }
+        if busy {
+            ui.label(dim(tf(
+                "diskmap.progress",
+                &[(
+                    "n",
+                    &self
+                        .dm_seen
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        .to_string(),
+                )],
+            )));
+        }
+        let Some(res) = self.dm_result.clone() else {
+            if !busy {
+                ui.add_space(8.0);
+                ui.label(dim(t("diskmap.empty")));
+            }
+            return;
+        };
+        ui.add_space(6.0);
+        ui.label(RichText::new(t("diskmap.hint")).small().color(DIM()));
+        ui.add_space(4.0);
+        if let Some(p) = treemap(ui, &res) {
+            go = Some(p);
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(!self.dm_files_tab, t("diskmap.tab_folders"))
+                .clicked()
+            {
+                self.dm_files_tab = false;
+            }
+            if ui
+                .selectable_label(self.dm_files_tab, t("diskmap.tab_files"))
+                .clicked()
+            {
+                self.dm_files_tab = true;
+            }
+            ui.label(dim(tf("diskmap.total", &[("size", &fmt_size(res.total))])));
+        });
+        ui.label(RichText::new(t("diskmap.note")).small().color(DIM()));
+        ui.add_space(4.0);
+        let items = if self.dm_files_tab {
+            &res.files
+        } else {
+            &res.folders
+        };
+        let biggest = items.first().map_or(1, |i| i.size.max(1)) as f32;
+        let mut recycle: Option<PathBuf> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for it in items {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([90.0, 20.0], egui::Label::new(strong(fmt_size(it.size))));
+                        ui.add(
+                            egui::ProgressBar::new(it.size as f32 / biggest)
+                                .desired_width(110.0)
+                                .desired_height(10.0),
+                        );
+                        ui.add(egui::Label::new(it.path.display().to_string()).truncate());
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(210.0);
+                        if ui.small_button(t("diskmap.show")).clicked() {
+                            let _ = std::process::Command::new("explorer")
+                                .arg("/select,")
+                                .arg(&it.path)
+                                .spawn();
+                        }
+                        // system and personal top-level folders are protected, as everywhere else
+                        let protected = deleter::protected_reason(&it.path).is_some();
+                        // too big for the bin: Windows would delete it for good, so it is not offered
+                        let fits = crate::diskmap::fits_recycle_bin(&it.path, it.size);
+                        if ui
+                            .add_enabled(
+                                !protected && fits && !busy,
+                                egui::Button::new(t("diskmap.recycle")).small(),
+                            )
+                            .on_hover_text(t(if fits {
+                                "diskmap.recycle_help"
+                            } else {
+                                "diskmap.too_big"
+                            }))
+                            .clicked()
+                        {
+                            recycle = Some(it.path.clone());
+                        }
+                    });
+                    ui.separator();
+                }
+            });
+        if let Some(p) = recycle {
+            self.message = match crate::util::recycle(&p) {
+                Ok(()) => tf("diskmap.recycled", &[("path", &p.display().to_string())]),
+                Err(e) => tf("diskmap.recycle_failed", &[("err", &e.to_string())]),
+            };
+            // the list is out of date now: remove the line
+            if let Some(old) = self.dm_result.clone() {
+                let mut n = crate::diskmap::Result {
+                    total: old.total,
+                    children: old.children.clone(),
+                    folders: old.folders.clone(),
+                    files: old.files.clone(),
+                };
+                n.files.retain(|i| i.path != p);
+                n.folders.retain(|i| i.path != p);
+                self.dm_result = Some(Arc::new(n));
+            }
+        }
+        if let Some(root) = go {
+            self.start_diskmap(&ctx, root);
+        }
+    }
+
     // ---------------------------------------------------------------- startup
 
     fn startup_page(&mut self, ui: &mut egui::Ui) {
@@ -1821,6 +2124,17 @@ impl App {
                 ui.add_space(8.0);
                 card(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    ui.label(strong(t("settings.logs_title")).size(17.0));
+                    ui.label(dim(t("settings.logs_help")));
+                    if secondary(ui, true, &t("settings.open_logs")).clicked() {
+                        let dir = clean::log_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                    }
+                });
+                ui.add_space(8.0);
+                card(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(strong(t("settings.menu_title")).size(17.0));
                     ui.label(dim(t("settings.menu_help")));
                     let mut on = shell::is_installed();
@@ -1998,8 +2312,33 @@ impl App {
                     {
                         body += &format!("\n\n{}", t("cleaner.confirm_custom"));
                     }
+                    // what is about to go: the biggest lines of the preview
+                    if let Some(plan) = &self.plan {
+                        let mut groups: Vec<&clean::Group> = plan.groups.iter().collect();
+                        groups.sort_by_key(|g| std::cmp::Reverse(g.size));
+                        body += "\n";
+                        for g in groups.iter().take(8) {
+                            body += &format!(
+                                "\n  - {}  ({})",
+                                self.group_name(&g.id),
+                                fmt_size(g.size)
+                            );
+                        }
+                        if groups.len() > 8 {
+                            body += &format!("\n  ... +{}", groups.len() - 8);
+                        }
+                    }
+                    body += &format!("\n\n{}", t("cleaner.confirm_permanent"));
                     body
                 }),
+                Ask::CloseApps => (t("cleaner.close_title"), t("cleaner.close_body")),
+                Ask::ForceClose => (
+                    t("cleaner.force_title"),
+                    tf(
+                        "cleaner.force_body",
+                        &[("apps", &self.force_list.join(", "))],
+                    ),
+                ),
                 Ask::RegFix => (
                     t("registry.confirm_title"),
                     tf(
@@ -2033,6 +2372,16 @@ impl App {
                     (t("tweaks.confirm_title"), body)
                 }
             };
+            // options marked risky in the preview must be confirmed one more time
+            let risky_names: Vec<String> = match (ask, &self.plan) {
+                (Ask::Clean, Some(plan)) => plan
+                    .groups
+                    .iter()
+                    .filter(|g| self.group_is_risky(&g.id))
+                    .map(|g| self.group_name(&g.id))
+                    .collect(),
+                _ => vec![],
+            };
             egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
@@ -2041,8 +2390,25 @@ impl App {
                     ui.set_max_width(460.0);
                     ui.label(body);
                     ui.add_space(6.0);
+                    if !risky_names.is_empty() {
+                        ui.label(RichText::new(t("cleaner.confirm_risky")).color(WARN()));
+                        for n in &risky_names {
+                            ui.label(RichText::new(format!("  ! {n}")).color(WARN()));
+                        }
+                        ui.checkbox(&mut self.confirm_risky, t("cleaner.confirm_ack"));
+                        ui.add_space(4.0);
+                    }
+                    if matches!(ask, Ask::CloseApps) {
+                        for (exe, on) in self.close_pick.iter_mut() {
+                            ui.checkbox(on, exe.as_str());
+                        }
+                        ui.add_space(4.0);
+                    }
                     ui.horizontal(|ui| {
-                        go = primary(ui, true, &t("common.continue")).clicked();
+                        let ready = (risky_names.is_empty() || self.confirm_risky)
+                            && (!matches!(ask, Ask::CloseApps)
+                                || self.close_pick.iter().any(|(_, on)| *on));
+                        go = primary(ui, ready, &t("common.continue")).clicked();
                         cancel = secondary(ui, true, &t("common.cancel")).clicked();
                     });
                 });
@@ -2056,6 +2422,28 @@ impl App {
                     if let Some(plan) = self.plan.clone() {
                         self.spawn(ctx, move |p| Done::Clean(clean::apply(&plan, p)));
                     }
+                }
+                Some(Ask::CloseApps) => {
+                    let exes: Vec<String> = self
+                        .close_pick
+                        .iter()
+                        .filter(|(_, on)| *on)
+                        .map(|(e, _)| e.clone())
+                        .collect();
+                    self.spawn(ctx, move |p| {
+                        p(&t("cleaner.closing"));
+                        let paths = exes.iter().flat_map(|e| closer::paths(e)).collect();
+                        let left = closer::close(&exes, false, std::time::Duration::from_secs(5));
+                        Done::Closed(left, paths)
+                    });
+                }
+                Some(Ask::ForceClose) => {
+                    let exes = self.force_list.clone();
+                    self.spawn(ctx, move |p| {
+                        p(&t("cleaner.closing"));
+                        let left = closer::close(&exes, true, std::time::Duration::from_secs(5));
+                        Done::Closed(left, vec![])
+                    });
                 }
                 Some(Ask::RegFix) => {
                     let items: Vec<Finding> = self
@@ -2377,6 +2765,7 @@ impl eframe::App for App {
                 Page::Registry => self.registry_page(ui),
                 Page::Uninstall => self.uninstall_page(ui),
                 Page::Startup => self.startup_page(ui),
+                Page::DiskMap => self.diskmap_page(ui),
                 Page::Tweaks => self.tweaks_page(ui),
                 Page::Settings => self.settings_page(ui),
             });
@@ -2854,4 +3243,106 @@ impl eframe::App for DeleterApp {
                 }
             });
     }
+}
+
+/// Colors for the treemap blocks: mid-dark so white text reads on every one of them.
+const BLOCKS: [egui::Color32; 8] = [
+    egui::Color32::from_rgb(52, 120, 200),
+    egui::Color32::from_rgb(46, 150, 120),
+    egui::Color32::from_rgb(200, 110, 60),
+    egui::Color32::from_rgb(140, 90, 190),
+    egui::Color32::from_rgb(190, 80, 110),
+    egui::Color32::from_rgb(70, 140, 160),
+    egui::Color32::from_rgb(160, 130, 50),
+    egui::Color32::from_rgb(90, 110, 190),
+];
+
+/// Draws the treemap of a scan: one block per direct child, area in proportion to its size. Hover shows
+/// the path and size. Returns the folder the user clicked, to look inside it. Draws only; changes nothing.
+fn treemap(ui: &mut egui::Ui, res: &crate::diskmap::Result) -> Option<PathBuf> {
+    let (area, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 260.0),
+        egui::Sense::hover(),
+    );
+    let sizes: Vec<u64> = res.children.iter().map(|c| c.size).collect();
+    let rects = crate::diskmap::layout(&sizes, area.width(), area.height());
+    let total = res.children.iter().map(|c| c.size).sum::<u64>().max(1);
+    let mut clicked = None;
+    for (i, (c, r)) in res.children.iter().zip(&rects).enumerate() {
+        let rect =
+            egui::Rect::from_min_size(area.min + egui::vec2(r[0], r[1]), egui::vec2(r[2], r[3]))
+                .shrink(1.0);
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            continue;
+        }
+        let other = c.path.as_os_str().is_empty();
+        let folder = !other && c.path.is_dir();
+        let resp = ui.interact(
+            rect,
+            ui.make_persistent_id(("treemap", i)),
+            egui::Sense::click(),
+        );
+        let base = if other {
+            egui::Color32::from_rgb(90, 96, 108)
+        } else {
+            BLOCKS[i % BLOCKS.len()]
+        };
+        let fill = if resp.hovered() {
+            base.lerp_to_gamma(egui::Color32::WHITE, 0.18)
+        } else {
+            base
+        };
+        ui.painter().rect_filled(rect, 4.0, fill);
+        if rect.width() > 64.0 && rect.height() > 34.0 {
+            let name = if other {
+                t("diskmap.other")
+            } else {
+                c.path.file_name().map_or_else(
+                    || c.path.display().to_string(),
+                    |n| n.to_string_lossy().into(),
+                )
+            };
+            let p = ui.painter().with_clip_rect(rect.shrink(2.0));
+            let font = egui::FontId::proportional(13.0);
+            p.text(
+                rect.min + egui::vec2(6.0, 5.0),
+                egui::Align2::LEFT_TOP,
+                name,
+                font.clone(),
+                egui::Color32::WHITE,
+            );
+            p.text(
+                rect.min + egui::vec2(6.0, 21.0),
+                egui::Align2::LEFT_TOP,
+                fmt_size(c.size),
+                egui::FontId::proportional(12.0),
+                egui::Color32::from_white_alpha(210),
+            );
+        }
+        let pct = (c.size as f64 * 100.0 / total as f64).round().to_string();
+        let tip = if other {
+            tf(
+                "diskmap.other_tip",
+                &[("size", &fmt_size(c.size)), ("pct", &pct)],
+            )
+        } else {
+            tf(
+                "diskmap.block_tip",
+                &[
+                    ("path", &c.path.display().to_string()),
+                    ("size", &fmt_size(c.size)),
+                    ("pct", &pct),
+                ],
+            )
+        };
+        let resp = resp.on_hover_text(tip);
+        if folder
+            && resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+        {
+            clicked = Some(c.path.clone());
+        }
+    }
+    clicked
 }
