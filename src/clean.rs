@@ -579,6 +579,19 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
         progress("Emptying the Recycle Bin");
         r.recycle = Some(empty_recycle_bin());
     }
+    if plan.groups.iter().any(|g| g.id == "system.thumbnails") {
+        use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+        // tells Explorer to redraw its icons and thumbnails now (it is not restarted)
+        // SAFETY: this notification takes no item arguments
+        unsafe {
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED as i32,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+    }
     let header = format!(
         "Swish {} cleaning log, started {}\nOnly the paths listed here were touched. Deleted files are not kept.",
         env!("CARGO_PKG_VERSION"),
