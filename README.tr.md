@@ -19,8 +19,7 @@ Siz listeyi görmeden hiçbir şey silinmez. Kayıt defteri anahtarları önce `
 
 Son sürümü [Sürümler sayfasından](https://github.com/slaweally/swish/releases/latest) indirin:
 
-- **`swish.exe`** taşınabilir sürümdür. İndirip çalıştırın, kurulum gerekmez.
-- **`swish-…-x64.msi`** Başlat menüsü kaydı ve kaldırıcıyla birlikte kurar.
+- **`swish.exe`**: indirip çalıştırın. Kurulum penceresi **Kur** (Başlat menüsü kaydı, Ayarlar > Uygulamalar'dan kaldırma) ya da **Taşınabilir çalıştır** (hiçbir şey kurulmaz) seçeneklerini sunar.
 
 Exe henüz imzalı değil, bu yüzden Windows SmartScreen ilk açılışta uyarı verebilir. İndirmeyi doğrulamak isterseniz her dosyanın yanında bir `.sha256` dosyası vardır.
 

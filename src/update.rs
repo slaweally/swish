@@ -20,7 +20,6 @@ pub struct Release {
     pub version: String,
     pub notes: String,
     pub exe: Option<Asset>,
-    pub msi: Option<Asset>,
     /// SHA-256 file of the asset that will be installed, published next to it.
     pub sha: Vec<Asset>,
 }
@@ -103,10 +102,6 @@ fn parse_release(json: &str, current: &str) -> Option<Release> {
         exe: assets
             .iter()
             .find(|a| a.name.eq_ignore_ascii_case("swish.exe"))
-            .cloned(),
-        msi: assets
-            .iter()
-            .find(|a| a.name.to_lowercase().ends_with(".msi"))
             .cloned(),
         sha: assets
             .iter()
@@ -239,7 +234,7 @@ fn verify(rel: &Release, a: &Asset, file: &Path) -> Result<(), String> {
 
 /// Downloads, verifies and installs the release, then starts the new version and returns.
 /// The caller should close the app after Ok. Installing in place needs a writable folder;
-/// a program installed by the MSI lives in Program Files, so the MSI is used there.
+/// a copy in a protected folder (Program Files) cannot be replaced by an unelevated app.
 pub fn install(rel: &Release, progress: &dyn Fn(Stage, f32)) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or("no install folder")?.to_path_buf();
@@ -263,22 +258,8 @@ pub fn install(rel: &Release, progress: &dyn Fn(Stage, f32)) -> Result<(), Strin
         Command::new(&exe).spawn().map_err(|e| e.to_string())?;
         Ok(())
     } else {
-        let a = rel
-            .msi
-            .as_ref()
-            .ok_or("this folder is read-only and the release has no installer (.msi)")?;
-        let msi = std::env::temp_dir().join(&a.name);
-        download(a, &msi, progress)?;
-        progress(Stage::Verifying, 1.0);
-        verify(rel, a, &msi)?;
-        progress(Stage::Installing, 1.0);
-        Command::new("msiexec")
-            .arg("/i")
-            .arg(&msi)
-            .arg("/passive")
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        // e.g. an old MSI install in Program Files: the new swish.exe from the release page can replace it
+        Err("this folder is read-only: download swish.exe from the release page and run it".into())
     }
 }
 
@@ -314,7 +295,6 @@ mod tests {
         let r = parse_release(json, "0.1.0").unwrap();
         assert_eq!(r.version, "0.2.0");
         assert_eq!(r.exe.unwrap().size, 100);
-        assert!(r.msi.is_some());
         assert_eq!(r.sha.len(), 1);
         assert!(parse_release(json, "0.2.0").is_none());
         assert!(
