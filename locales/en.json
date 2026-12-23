@@ -528,4 +528,6 @@
   "diskmap.recycle_help": "Nothing is deleted for good here. You can restore it from the Recycle Bin. Windows and your personal folders cannot be moved from this page.",
   "diskmap.recycled": "Moved to the Recycle Bin: {path}",
   "diskmap.recycle_failed": "Could not move it: {err}"
+,
+  "diskmap.too_big": "Too big for the Recycle Bin: Windows would delete it for good. Delete it yourself in Explorer if you are sure."
 }

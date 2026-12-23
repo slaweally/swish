@@ -528,4 +528,6 @@
   "diskmap.recycle_help": "Burada hiçbir şey kalıcı olarak silinmez. Geri Dönüşüm Kutusu'ndan geri yükleyebilirsiniz. Windows ve kişisel klasörleriniz bu sayfadan taşınamaz.",
   "diskmap.recycled": "Geri Dönüşüm Kutusu'na taşındı: {path}",
   "diskmap.recycle_failed": "Taşınamadı: {err}"
+,
+  "diskmap.too_big": "Geri Dönüşüm Kutusu için çok büyük: Windows bunu kalıcı olarak silerdi. Eminseniz Gezgin'de kendiniz silin."
 }

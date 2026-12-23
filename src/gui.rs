@@ -1832,12 +1832,18 @@ impl App {
                         }
                         // system and personal top-level folders are protected, as everywhere else
                         let protected = deleter::protected_reason(&it.path).is_some();
+                        // too big for the bin: Windows would delete it for good, so it is not offered
+                        let fits = crate::diskmap::fits_recycle_bin(&it.path, it.size);
                         if ui
                             .add_enabled(
-                                !protected && !busy,
+                                !protected && fits && !busy,
                                 egui::Button::new(t("diskmap.recycle")).small(),
                             )
-                            .on_hover_text(t("diskmap.recycle_help"))
+                            .on_hover_text(t(if fits {
+                                "diskmap.recycle_help"
+                            } else {
+                                "diskmap.too_big"
+                            }))
                             .clicked()
                         {
                             recycle = Some(it.path.clone());

@@ -129,10 +129,40 @@ pub fn scan(root: &Path, seen: &AtomicU64, stop: &AtomicBool) -> Result {
     }
 }
 
+/// True if moving `size` bytes from `path`'s drive to the Recycle Bin keeps them restorable. The bin
+/// holds about 10% of a drive by default; anything bigger than 5% is refused, because Windows would
+/// delete such an item for good.
+pub fn fits_recycle_bin(path: &Path, size: u64) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    let w: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    let mut total = 0u64;
+    // SAFETY: NUL-terminated path; only the total is wanted
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            w.as_ptr(),
+            std::ptr::null_mut(),
+            &mut total,
+            std::ptr::null_mut(),
+        )
+    };
+    ok != 0 && size.saturating_mul(20) <= total
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn a_huge_item_is_not_offered_for_the_recycle_bin() {
+        let f = std::env::temp_dir().join("swish_fits_probe.txt");
+        assert!(fits_recycle_bin(&f, 1 << 20));
+        assert!(!fits_recycle_bin(&f, u64::MAX / 2));
+    }
 
     #[test]
     fn sizes_add_up_and_a_junction_is_not_followed() {
