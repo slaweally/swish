@@ -461,4 +461,13 @@
   "cleaner.where": "Where: {places}",
   "cleaner.too_new": "{n} file(s) ({size}) were left alone because they changed in the last 24 hours and may be in use. Run the cleaner again later to remove them.",
   "cleaner.recycle_unticked": "The Recycle Bin holds {n} item(s) ({size}) but is not ticked, so it was not emptied. Tick \"Recycle Bin\" under Windows to empty it."
+,
+  "cleaner.confirm_permanent": "Deleted files do not go to the Recycle Bin and cannot be brought back.",
+  "cleaner.confirm_risky": "These options can remove things you may want to keep:",
+  "cleaner.confirm_ack": "I understand that this is permanent",
+  "cleaner.log": "Log: {path}",
+  "cleaner.done_note": "Deleted files cannot be restored.",
+  "settings.logs_title": "Cleaning log",
+  "settings.logs_help": "Every cleaning writes the list of deleted and skipped paths to a file, so you can see exactly what was removed. The newest 30 are kept.",
+  "settings.open_logs": "Open the log folder"
 }

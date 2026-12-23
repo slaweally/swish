@@ -161,6 +161,8 @@ struct App {
     settings: Settings,
     job: Option<Job>,
     ask: Option<Ask>,
+    /// The user ticked "I understand" for risky options in the clean confirmation.
+    confirm_risky: bool,
     message: String,
 
     cleaners: Arc<Vec<Cleaner>>,
@@ -231,6 +233,7 @@ impl App {
             settings,
             job: None,
             ask: None,
+            confirm_risky: false,
             message: String::new(),
             cleaners: Arc::new(vec![]),
             sel: HashSet::new(),
@@ -304,6 +307,30 @@ impl App {
             app.check_updates(&cc.egui_ctx, false);
         }
         app
+    }
+
+    /// "Cleaner: option" in the user's language for a result line id such as "system.tmp".
+    fn group_name(&self, gid: &str) -> String {
+        let (cid, oid) = gid.split_once('.').unwrap_or((gid, ""));
+        let Some(c) = self.cleaners.iter().find(|c| c.id == cid) else {
+            return gid.to_string();
+        };
+        let o = c.options.iter().find(|o| o.id == oid);
+        format!(
+            "{}: {}",
+            t_or(&format!("rule.{cid}"), &c.label),
+            o.map(|o| i18n::rule_label(gid, &o.label))
+                .unwrap_or_default()
+        )
+    }
+
+    fn group_is_risky(&self, gid: &str) -> bool {
+        let (cid, oid) = gid.split_once('.').unwrap_or((gid, ""));
+        self.cleaners
+            .iter()
+            .find(|c| c.id == cid)
+            .and_then(|c| c.options.iter().find(|o| o.id == oid))
+            .is_some_and(|o| o.risky)
     }
 
     fn rebuild_cleaners(&mut self) {
@@ -430,6 +457,13 @@ impl App {
                         tf("cleaner.backup", &[("path", &d.display().to_string())])
                     );
                 }
+                if let Some(l) = &r.log {
+                    m += &format!(
+                        " {}",
+                        tf("cleaner.log", &[("path", &l.display().to_string())])
+                    );
+                }
+                m += &format!(" {}", t("cleaner.done_note"));
                 self.message = m;
                 self.plan = None;
             }
@@ -1062,6 +1096,7 @@ impl App {
                         .on_disabled_hover_text(t("cleaner.run_disabled"))
                         .clicked()
                     {
+                        self.confirm_risky = false;
                         self.ask = Some(Ask::Clean);
                     }
                 });
@@ -1821,6 +1856,17 @@ impl App {
                 ui.add_space(8.0);
                 card(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    ui.label(strong(t("settings.logs_title")).size(17.0));
+                    ui.label(dim(t("settings.logs_help")));
+                    if secondary(ui, true, &t("settings.open_logs")).clicked() {
+                        let dir = clean::log_dir();
+                        let _ = std::fs::create_dir_all(&dir);
+                        let _ = std::process::Command::new("explorer").arg(dir).spawn();
+                    }
+                });
+                ui.add_space(8.0);
+                card(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
                     ui.label(strong(t("settings.menu_title")).size(17.0));
                     ui.label(dim(t("settings.menu_help")));
                     let mut on = shell::is_installed();
@@ -1998,6 +2044,23 @@ impl App {
                     {
                         body += &format!("\n\n{}", t("cleaner.confirm_custom"));
                     }
+                    // what is about to go: the biggest lines of the preview
+                    if let Some(plan) = &self.plan {
+                        let mut groups: Vec<&clean::Group> = plan.groups.iter().collect();
+                        groups.sort_by_key(|g| std::cmp::Reverse(g.size));
+                        body += "\n";
+                        for g in groups.iter().take(8) {
+                            body += &format!(
+                                "\n  - {}  ({})",
+                                self.group_name(&g.id),
+                                fmt_size(g.size)
+                            );
+                        }
+                        if groups.len() > 8 {
+                            body += &format!("\n  ... +{}", groups.len() - 8);
+                        }
+                    }
+                    body += &format!("\n\n{}", t("cleaner.confirm_permanent"));
                     body
                 }),
                 Ask::RegFix => (
@@ -2033,6 +2096,16 @@ impl App {
                     (t("tweaks.confirm_title"), body)
                 }
             };
+            // options marked risky in the preview must be confirmed one more time
+            let risky_names: Vec<String> = match (ask, &self.plan) {
+                (Ask::Clean, Some(plan)) => plan
+                    .groups
+                    .iter()
+                    .filter(|g| self.group_is_risky(&g.id))
+                    .map(|g| self.group_name(&g.id))
+                    .collect(),
+                _ => vec![],
+            };
             egui::Window::new(title)
                 .collapsible(false)
                 .resizable(false)
@@ -2041,8 +2114,17 @@ impl App {
                     ui.set_max_width(460.0);
                     ui.label(body);
                     ui.add_space(6.0);
+                    if !risky_names.is_empty() {
+                        ui.label(RichText::new(t("cleaner.confirm_risky")).color(WARN()));
+                        for n in &risky_names {
+                            ui.label(RichText::new(format!("  ! {n}")).color(WARN()));
+                        }
+                        ui.checkbox(&mut self.confirm_risky, t("cleaner.confirm_ack"));
+                        ui.add_space(4.0);
+                    }
                     ui.horizontal(|ui| {
-                        go = primary(ui, true, &t("common.continue")).clicked();
+                        let ready = risky_names.is_empty() || self.confirm_risky;
+                        go = primary(ui, ready, &t("common.continue")).clicked();
                         cancel = secondary(ui, true, &t("common.cancel")).clicked();
                     });
                 });

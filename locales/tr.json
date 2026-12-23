@@ -461,4 +461,13 @@
   "cleaner.where": "Konum: {places}",
   "cleaner.too_new": "{n} dosya ({size}) son 24 saatte değiştiği ve kullanımda olabileceği için bırakıldı. Silmek için temizleyiciyi daha sonra tekrar çalıştırın.",
   "cleaner.recycle_unticked": "Geri Dönüşüm Kutusu'nda {n} öğe ({size}) var ama işaretli olmadığı için boşaltılmadı. Boşaltmak için Windows altındaki \"Geri Dönüşüm Kutusu\"nu işaretleyin."
+,
+  "cleaner.confirm_permanent": "Silinen dosyalar Geri Dönüşüm Kutusu'na gitmez ve geri getirilemez.",
+  "cleaner.confirm_risky": "Bu seçenekler saklamak isteyebileceğiniz şeyleri silebilir:",
+  "cleaner.confirm_ack": "Bunun kalıcı olduğunu anlıyorum",
+  "cleaner.log": "Günlük: {path}",
+  "cleaner.done_note": "Silinen dosyalar geri getirilemez.",
+  "settings.logs_title": "Temizlik günlüğü",
+  "settings.logs_help": "Her temizlik, silinen ve atlanan yolların listesini bir dosyaya yazar. Neyin silindiğini tam olarak görebilirsiniz. En yeni 30 günlük saklanır.",
+  "settings.open_logs": "Günlük klasörünü aç"
 }

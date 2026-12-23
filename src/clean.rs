@@ -55,6 +55,8 @@ pub struct Report {
     pub backup: Option<PathBuf>,
     pub recycle: Option<bool>,
     pub rows: usize,
+    /// The action log of this run.
+    pub log: Option<PathBuf>,
 }
 
 impl Plan {
@@ -436,8 +438,73 @@ fn run_exec(program: &str, args: &str) {
     let _ = crate::util::quiet(Command::new(program).args(args)).status();
 }
 
+/// Where the action logs go: %LOCALAPPDATA%\swish\logs.
+pub fn log_dir() -> PathBuf {
+    // tests must not write into (or prune) the real logs
+    #[cfg(test)]
+    return std::env::temp_dir().join("swish_test_logs");
+    #[cfg(not(test))]
+    crate::settings::data_dir().join("logs")
+}
+
+/// Local time as ("20261223-141502", "2026-12-23 14:15:02").
+fn local_time() -> (String, String) {
+    use windows_sys::Win32::Foundation::SYSTEMTIME;
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: GetLocalTime fills the struct we pass
+    let t = unsafe {
+        let mut t: SYSTEMTIME = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    (
+        format!(
+            "{:04}{:02}{:02}-{:02}{:02}{:02}",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+        ),
+        format!(
+            "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+        ),
+    )
+}
+
+/// Writes the action log of one cleaning run and keeps only the newest 30. A failure to write the log
+/// never stops or undoes the cleaning.
+fn write_log(dir: &Path, header: &str, lines: &[String], footer: &str) -> Option<PathBuf> {
+    fs::create_dir_all(dir).ok()?;
+    let (stamp, _) = local_time();
+    let path = dir.join(format!("clean-{stamp}.log"));
+    let mut text = String::with_capacity(lines.len() * 80 + 512);
+    text.push_str(header);
+    text.push('\n');
+    for l in lines {
+        text.push_str(l);
+        text.push('\n');
+    }
+    text.push_str(footer);
+    text.push('\n');
+    fs::write(&path, text).ok()?;
+    let mut old: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("clean-"))
+        })
+        .collect();
+    old.sort();
+    let extra = old.len().saturating_sub(30);
+    for p in old.into_iter().take(extra) {
+        let _ = fs::remove_file(p);
+    }
+    Some(path)
+}
+
 pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
     let mut r = Report::default();
+    let mut log: Vec<String> = vec![];
     let mut failed_items: Vec<(&std::path::PathBuf, u64)> = vec![];
     for (i, (kind, p)) in plan.tasks.iter().enumerate() {
         progress(&format!(
@@ -459,8 +526,14 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
             progress(&format!("Deleting files ({}/{})", i + 1, plan.files.len()));
         }
         match delete_entry(p, *is_dir) {
-            Ok(()) => r.freed += size,
-            Err(_) => failed_items.push((p, *size)), // in use or access denied
+            Ok(()) => {
+                r.freed += size;
+                log.push(format!("deleted\t{}", p.display()));
+            }
+            Err(e) => {
+                failed_items.push((p, *size)); // in use or access denied
+                log.push(format!("skipped ({e})\t{}", p.display()));
+            }
         }
     }
     r.failed += failed_items.len();
@@ -496,6 +569,16 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
         progress("Emptying the Recycle Bin");
         r.recycle = Some(empty_recycle_bin());
     }
+    let header = format!(
+        "Swish {} cleaning log, started {}\nOnly the paths listed here were touched. Deleted files are not kept.",
+        env!("CARGO_PKG_VERSION"),
+        local_time().1
+    );
+    let footer = format!(
+        "Freed {} bytes, {} item(s) skipped, registry {} fixed and {} failed, recycle bin emptied: {:?}, database rows changed: {}",
+        r.freed, r.failed, r.reg_ok, r.reg_bad, r.recycle, r.rows
+    );
+    r.log = write_log(&log_dir(), &header, &log, &footer);
     r
 }
 
