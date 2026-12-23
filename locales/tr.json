@@ -529,5 +529,12 @@
   "diskmap.recycled": "Geri Dönüşüm Kutusu'na taşındı: {path}",
   "diskmap.recycle_failed": "Taşınamadı: {err}"
 ,
-  "diskmap.too_big": "Geri Dönüşüm Kutusu için çok büyük: Windows bunu kalıcı olarak silerdi. Eminseniz Gezgin'de kendiniz silin."
+  "diskmap.too_big": "Geri Dönüşüm Kutusu için çok büyük: Windows bunu kalıcı olarak silerdi. Eminseniz Gezgin'de kendiniz silin.",
+  "diskmap.up": "Bir üst klasör",
+  "diskmap.other": "Daha küçük olanların hepsi",
+  "diskmap.hint": "Her kutu bir klasör ya da dosyadır: kutu ne kadar büyükse o kadar yer kaplar. İçine bakmak için klasör kutusuna tıkla.",
+  "diskmap.empty": "Bir sürücü ya da klasör seçip Tara'ya bas. Tarama hiçbir şeyi değiştirmez ve silmez.",
+  "diskmap.block_tip": "{path}\n{size} (bu görünümün %{pct}'i)",
+  "diskmap.other_tip": "Birçok küçük öğe bir arada: {size} (bu görünümün %{pct}'i)",
+  "diskmap.biggest": "En büyük klasörler ve dosyalar"
 }

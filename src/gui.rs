@@ -1739,19 +1739,34 @@ impl App {
 
     // ---------------------------------------------------------------- disk map
 
+    fn start_diskmap(&mut self, ctx: &egui::Context, root: PathBuf) {
+        self.dm_root = root.display().to_string();
+        let seen = self.dm_seen.clone();
+        seen.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.dm_result = None;
+        self.spawn(ctx, move |p| {
+            p(&t("diskmap.scanning"));
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            Done::DiskMap(crate::diskmap::scan(&root, &seen, &stop))
+        });
+    }
+
     fn diskmap_page(&mut self, ui: &mut egui::Ui) {
         let busy = self.job.is_some();
         let ctx = ui.ctx().clone();
+        let time = ctx.input(|i| i.time);
+        let pose = self.work_pose(time, true, self.dm_result.is_some());
         self.page_head(
             ui,
             &t("diskmap.title"),
             &t("diskmap.subtitle"),
-            Head::Pose("scan"),
+            Head::Pose(pose),
         );
+        let mut go: Option<PathBuf> = None;
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.dm_root)
-                    .desired_width((ui.available_width() - 330.0).max(160.0)),
+                    .desired_width((ui.available_width() - 480.0).max(160.0)),
             );
             if secondary(ui, !busy, &t("install.browse")).clicked()
                 && let Some(p) = rfd::FileDialog::new().pick_folder()
@@ -1760,16 +1775,16 @@ impl App {
             }
             let root = PathBuf::from(&self.dm_root);
             if primary(ui, !busy && root.is_dir(), &t("diskmap.scan")).clicked() {
-                let seen = self.dm_seen.clone();
-                seen.store(0, std::sync::atomic::Ordering::Relaxed);
-                self.dm_result = None;
-                self.spawn(&ctx, move |p| {
-                    p(&t("diskmap.scanning"));
-                    let stop = std::sync::atomic::AtomicBool::new(false);
-                    Done::DiskMap(crate::diskmap::scan(&root, &seen, &stop))
-                });
+                go = Some(root.clone());
+            }
+            let up = root.parent().map(std::path::Path::to_path_buf);
+            if secondary(ui, !busy && up.is_some(), &t("diskmap.up")).clicked() {
+                go = up;
             }
         });
+        if let Some(root) = go.take() {
+            self.start_diskmap(&ctx, root);
+        }
         if busy {
             ui.label(dim(tf(
                 "diskmap.progress",
@@ -1783,8 +1798,18 @@ impl App {
             )));
         }
         let Some(res) = self.dm_result.clone() else {
+            if !busy {
+                ui.add_space(8.0);
+                ui.label(dim(t("diskmap.empty")));
+            }
             return;
         };
+        ui.add_space(6.0);
+        ui.label(RichText::new(t("diskmap.hint")).small().color(DIM()));
+        ui.add_space(4.0);
+        if let Some(p) = treemap(ui, &res) {
+            go = Some(p);
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui
@@ -1802,6 +1827,7 @@ impl App {
             ui.label(dim(tf("diskmap.total", &[("size", &fmt_size(res.total))])));
         });
         ui.label(RichText::new(t("diskmap.note")).small().color(DIM()));
+        ui.add_space(4.0);
         let items = if self.dm_files_tab {
             &res.files
         } else {
@@ -1861,6 +1887,7 @@ impl App {
             if let Some(old) = self.dm_result.clone() {
                 let mut n = crate::diskmap::Result {
                     total: old.total,
+                    children: old.children.clone(),
                     folders: old.folders.clone(),
                     files: old.files.clone(),
                 };
@@ -1868,6 +1895,9 @@ impl App {
                 n.folders.retain(|i| i.path != p);
                 self.dm_result = Some(Arc::new(n));
             }
+        }
+        if let Some(root) = go {
+            self.start_diskmap(&ctx, root);
         }
     }
 
@@ -3213,4 +3243,106 @@ impl eframe::App for DeleterApp {
                 }
             });
     }
+}
+
+/// Colors for the treemap blocks: mid-dark so white text reads on every one of them.
+const BLOCKS: [egui::Color32; 8] = [
+    egui::Color32::from_rgb(52, 120, 200),
+    egui::Color32::from_rgb(46, 150, 120),
+    egui::Color32::from_rgb(200, 110, 60),
+    egui::Color32::from_rgb(140, 90, 190),
+    egui::Color32::from_rgb(190, 80, 110),
+    egui::Color32::from_rgb(70, 140, 160),
+    egui::Color32::from_rgb(160, 130, 50),
+    egui::Color32::from_rgb(90, 110, 190),
+];
+
+/// Draws the treemap of a scan: one block per direct child, area in proportion to its size. Hover shows
+/// the path and size. Returns the folder the user clicked, to look inside it. Draws only; changes nothing.
+fn treemap(ui: &mut egui::Ui, res: &crate::diskmap::Result) -> Option<PathBuf> {
+    let (area, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), 260.0),
+        egui::Sense::hover(),
+    );
+    let sizes: Vec<u64> = res.children.iter().map(|c| c.size).collect();
+    let rects = crate::diskmap::layout(&sizes, area.width(), area.height());
+    let total = res.children.iter().map(|c| c.size).sum::<u64>().max(1);
+    let mut clicked = None;
+    for (i, (c, r)) in res.children.iter().zip(&rects).enumerate() {
+        let rect =
+            egui::Rect::from_min_size(area.min + egui::vec2(r[0], r[1]), egui::vec2(r[2], r[3]))
+                .shrink(1.0);
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            continue;
+        }
+        let other = c.path.as_os_str().is_empty();
+        let folder = !other && c.path.is_dir();
+        let resp = ui.interact(
+            rect,
+            ui.make_persistent_id(("treemap", i)),
+            egui::Sense::click(),
+        );
+        let base = if other {
+            egui::Color32::from_rgb(90, 96, 108)
+        } else {
+            BLOCKS[i % BLOCKS.len()]
+        };
+        let fill = if resp.hovered() {
+            base.lerp_to_gamma(egui::Color32::WHITE, 0.18)
+        } else {
+            base
+        };
+        ui.painter().rect_filled(rect, 4.0, fill);
+        if rect.width() > 64.0 && rect.height() > 34.0 {
+            let name = if other {
+                t("diskmap.other")
+            } else {
+                c.path.file_name().map_or_else(
+                    || c.path.display().to_string(),
+                    |n| n.to_string_lossy().into(),
+                )
+            };
+            let p = ui.painter().with_clip_rect(rect.shrink(2.0));
+            let font = egui::FontId::proportional(13.0);
+            p.text(
+                rect.min + egui::vec2(6.0, 5.0),
+                egui::Align2::LEFT_TOP,
+                name,
+                font.clone(),
+                egui::Color32::WHITE,
+            );
+            p.text(
+                rect.min + egui::vec2(6.0, 21.0),
+                egui::Align2::LEFT_TOP,
+                fmt_size(c.size),
+                egui::FontId::proportional(12.0),
+                egui::Color32::from_white_alpha(210),
+            );
+        }
+        let pct = (c.size as f64 * 100.0 / total as f64).round().to_string();
+        let tip = if other {
+            tf(
+                "diskmap.other_tip",
+                &[("size", &fmt_size(c.size)), ("pct", &pct)],
+            )
+        } else {
+            tf(
+                "diskmap.block_tip",
+                &[
+                    ("path", &c.path.display().to_string()),
+                    ("size", &fmt_size(c.size)),
+                    ("pct", &pct),
+                ],
+            )
+        };
+        let resp = resp.on_hover_text(tip);
+        if folder
+            && resp
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+        {
+            clicked = Some(c.path.clone());
+        }
+    }
+    clicked
 }

@@ -529,5 +529,12 @@
   "diskmap.recycled": "Moved to the Recycle Bin: {path}",
   "diskmap.recycle_failed": "Could not move it: {err}"
 ,
-  "diskmap.too_big": "Too big for the Recycle Bin: Windows would delete it for good. Delete it yourself in Explorer if you are sure."
+  "diskmap.too_big": "Too big for the Recycle Bin: Windows would delete it for good. Delete it yourself in Explorer if you are sure.",
+  "diskmap.up": "Up one level",
+  "diskmap.other": "Everything smaller",
+  "diskmap.hint": "Each block is a folder or file: the bigger the block, the more space it takes. Click a folder block to look inside it.",
+  "diskmap.empty": "Pick a drive or folder and press Scan. Nothing is changed or deleted by scanning.",
+  "diskmap.block_tip": "{path}\n{size} ({pct}% of this view)",
+  "diskmap.other_tip": "Many small items together: {size} ({pct}% of this view)",
+  "diskmap.biggest": "Biggest folders and files"
 }
