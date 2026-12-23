@@ -124,6 +124,7 @@ enum Done {
     Languages(Result<usize, String>),
     /// Programs still running after a close request, and where the closed ones lived.
     Closed(Vec<String>, Vec<PathBuf>),
+    Memory(crate::memory::Freed),
 }
 
 /// What a page shows next to its title.
@@ -578,6 +579,13 @@ impl App {
                     ],
                 );
                 self.lefts = None;
+            }
+            Done::Memory(f) => {
+                // the number is measured; the note says what it means so nobody reads it as a speed-up
+                self.message = tf(
+                    "memory.done",
+                    &[("n", &f.trimmed.to_string()), ("size", &fmt_size(f.bytes))],
+                );
             }
             Done::Closed(left, paths) => {
                 self.closed_paths.extend(paths);
@@ -1138,6 +1146,15 @@ impl App {
                     if secondary(ui, !busy && !self.sel.is_empty(), &t("cleaner.analyze")).clicked()
                     {
                         self.start_scan(&ctx);
+                    }
+                    if secondary(ui, !busy, &t("memory.free"))
+                        .on_hover_text(t("memory.help"))
+                        .clicked()
+                    {
+                        self.spawn(&ctx, |p| {
+                            p(&t("memory.working"));
+                            Done::Memory(crate::memory::free_memory())
+                        });
                     }
                     let ready = self.plan.as_ref().is_some_and(|p| !p.is_empty());
                     if primary(ui, !busy && ready, &t("cleaner.run"))

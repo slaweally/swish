@@ -16,6 +16,7 @@ mod icons;
 mod install;
 mod junk;
 mod mascot;
+mod memory;
 mod registry;
 mod rules;
 mod settings;

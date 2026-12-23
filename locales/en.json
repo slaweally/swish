@@ -507,4 +507,9 @@
   "cleaner.reopen": "Open the closed programs again"
 ,
   "cleaner.tidied": "{n} database or settings file(s) were tidied; their files got {size} smaller."
+,
+  "memory.free": "Free memory",
+  "memory.help": "Asks open programs to give back memory they hold but are not using right now. Nothing is closed and nothing is lost. They take it back when they need it.",
+  "memory.working": "Giving unused memory back to Windows...",
+  "memory.done": "{n} programs gave back memory they were not using: {size} more is free now. This is temporary: programs take it back when they need it, and it does not make the PC faster."
 }

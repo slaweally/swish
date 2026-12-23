@@ -507,4 +507,9 @@
   "cleaner.reopen": "Kapatılan programları yeniden aç"
 ,
   "cleaner.tidied": "{n} veritabanı veya ayar dosyası düzenlendi; dosyaları toplam {size} küçüldü."
+,
+  "memory.free": "Belleği ferahlat",
+  "memory.help": "Açık programlardan, şu an kullanmadıkları belleği geri vermelerini ister. Hiçbir program kapanmaz, hiçbir şey kaybolmaz. İhtiyaç duyduklarında geri alırlar.",
+  "memory.working": "Kullanılmayan bellek Windows'a geri veriliyor...",
+  "memory.done": "{n} program kullanmadığı belleği geri verdi: şu an {size} daha fazla boş bellek var. Bu geçicidir: programlar ihtiyaç duyunca geri alır ve bilgisayarı hızlandırmaz."
 }
