@@ -90,7 +90,7 @@ pub fn selection(cleaners: &[Cleaner], all: bool) -> HashSet<String> {
         .collect()
 }
 
-fn running_exes() -> HashSet<String> {
+pub(crate) fn running_exes() -> HashSet<String> {
     let Ok(o) = crate::util::quiet(Command::new("tasklist").args(["/FO", "CSV", "/NH"])).output()
     else {
         return HashSet::new();

@@ -5,6 +5,7 @@ compile_error!("swish is Windows-only");
 mod art;
 mod clean;
 mod cli;
+mod closer;
 mod debloat;
 mod deleter;
 mod discover;

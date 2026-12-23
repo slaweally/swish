@@ -20,7 +20,7 @@ use crate::tweaks;
 use crate::uninstall::{self, Kind, Program};
 use crate::update::{self, Release, Stage};
 use crate::util::fmt_size;
-use crate::{shell, sys};
+use crate::{closer, shell, sys};
 use eframe::egui::{self, RichText};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -122,6 +122,8 @@ enum Done {
     Batch(Vec<BatchResult>),
     Removed(junk::Removed),
     Languages(Result<usize, String>),
+    /// Programs still running after a close request, and where the closed ones lived.
+    Closed(Vec<String>, Vec<PathBuf>),
 }
 
 /// What a page shows next to its title.
@@ -141,6 +143,8 @@ enum Ask {
     RegFix,
     Uninstall,
     Debloat,
+    CloseApps,
+    ForceClose,
 }
 
 enum UpdMsg {
@@ -163,6 +167,14 @@ struct App {
     ask: Option<Ask>,
     /// The user ticked "I understand" for risky options in the clean confirmation.
     confirm_risky: bool,
+    /// Programs offered in the "close and clean" dialog, each with its tick.
+    close_pick: Vec<(String, bool)>,
+    /// Programs that did not close politely.
+    force_list: Vec<String>,
+    /// Where the programs we closed lived, to open them again.
+    closed_paths: Vec<PathBuf>,
+    /// Scan again as soon as the current job is done.
+    pending_scan: bool,
     message: String,
 
     cleaners: Arc<Vec<Cleaner>>,
@@ -234,6 +246,10 @@ impl App {
             job: None,
             ask: None,
             confirm_risky: false,
+            close_pick: vec![],
+            force_list: vec![],
+            closed_paths: vec![],
+            pending_scan: false,
             message: String::new(),
             cleaners: Arc::new(vec![]),
             sel: HashSet::new(),
@@ -395,6 +411,9 @@ impl App {
         if let Some(d) = self.job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
             self.job = None;
             self.finish(d);
+            if std::mem::take(&mut self.pending_scan) {
+                self.start_scan(ctx);
+            }
         }
         while let Ok(d) = self.side_rx.try_recv() {
             self.finish(d);
@@ -547,6 +566,23 @@ impl App {
                     ],
                 );
                 self.lefts = None;
+            }
+            Done::Closed(left, paths) => {
+                self.closed_paths.extend(paths);
+                self.closed_paths.sort();
+                self.closed_paths.dedup();
+                if left.is_empty() {
+                    self.force_list.clear();
+                    self.pending_scan = true; // everything closed: look again, now the caches can be cleaned
+                } else if self.ask.is_none() && self.force_list.is_empty() {
+                    // some did not close by themselves: killing them is a separate, explicit decision
+                    self.force_list = left;
+                    self.ask = Some(Ask::ForceClose);
+                } else {
+                    self.force_list.clear();
+                    self.message = tf("cleaner.close_failed", &[("apps", &left.join(", "))]);
+                    self.pending_scan = true;
+                }
             }
             Done::Languages(r) => {
                 self.langs = i18n::available();
@@ -1100,6 +1136,13 @@ impl App {
                         self.ask = Some(Ask::Clean);
                     }
                 });
+                if !self.closed_paths.is_empty()
+                    && secondary(ui, !busy, &t("cleaner.reopen")).clicked()
+                {
+                    for p in std::mem::take(&mut self.closed_paths) {
+                        let _ = std::process::Command::new(p).spawn();
+                    }
+                }
                 ui.add_space(6.0);
                 let Some(plan) = self.plan.clone() else {
                     ui.add_space(16.0);
@@ -1127,6 +1170,20 @@ impl App {
                         RichText::new(tf("cleaner.skipped_open", &[("name", &name), ("exe", exe)]))
                             .color(WARN()),
                     );
+                }
+                // only programs named in a rule file, and never system or security programs
+                let mut closable: Vec<String> = plan
+                    .skipped
+                    .iter()
+                    .map(|(_, e)| e.clone())
+                    .filter(|e| closer::allowed(e))
+                    .collect();
+                closable.sort();
+                closable.dedup();
+                if !closable.is_empty() && secondary(ui, !busy, &t("cleaner.close_apps")).clicked()
+                {
+                    self.close_pick = closable.into_iter().map(|e| (e, false)).collect();
+                    self.ask = Some(Ask::CloseApps);
                 }
                 card(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -2063,6 +2120,14 @@ impl App {
                     body += &format!("\n\n{}", t("cleaner.confirm_permanent"));
                     body
                 }),
+                Ask::CloseApps => (t("cleaner.close_title"), t("cleaner.close_body")),
+                Ask::ForceClose => (
+                    t("cleaner.force_title"),
+                    tf(
+                        "cleaner.force_body",
+                        &[("apps", &self.force_list.join(", "))],
+                    ),
+                ),
                 Ask::RegFix => (
                     t("registry.confirm_title"),
                     tf(
@@ -2122,8 +2187,16 @@ impl App {
                         ui.checkbox(&mut self.confirm_risky, t("cleaner.confirm_ack"));
                         ui.add_space(4.0);
                     }
+                    if matches!(ask, Ask::CloseApps) {
+                        for (exe, on) in self.close_pick.iter_mut() {
+                            ui.checkbox(on, exe.as_str());
+                        }
+                        ui.add_space(4.0);
+                    }
                     ui.horizontal(|ui| {
-                        let ready = risky_names.is_empty() || self.confirm_risky;
+                        let ready = (risky_names.is_empty() || self.confirm_risky)
+                            && (!matches!(ask, Ask::CloseApps)
+                                || self.close_pick.iter().any(|(_, on)| *on));
                         go = primary(ui, ready, &t("common.continue")).clicked();
                         cancel = secondary(ui, true, &t("common.cancel")).clicked();
                     });
@@ -2138,6 +2211,28 @@ impl App {
                     if let Some(plan) = self.plan.clone() {
                         self.spawn(ctx, move |p| Done::Clean(clean::apply(&plan, p)));
                     }
+                }
+                Some(Ask::CloseApps) => {
+                    let exes: Vec<String> = self
+                        .close_pick
+                        .iter()
+                        .filter(|(_, on)| *on)
+                        .map(|(e, _)| e.clone())
+                        .collect();
+                    self.spawn(ctx, move |p| {
+                        p(&t("cleaner.closing"));
+                        let paths = exes.iter().flat_map(|e| closer::paths(e)).collect();
+                        let left = closer::close(&exes, false, std::time::Duration::from_secs(5));
+                        Done::Closed(left, paths)
+                    });
+                }
+                Some(Ask::ForceClose) => {
+                    let exes = self.force_list.clone();
+                    self.spawn(ctx, move |p| {
+                        p(&t("cleaner.closing"));
+                        let left = closer::close(&exes, true, std::time::Duration::from_secs(5));
+                        Done::Closed(left, vec![])
+                    });
                 }
                 Some(Ask::RegFix) => {
                     let items: Vec<Finding> = self

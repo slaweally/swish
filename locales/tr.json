@@ -496,4 +496,13 @@
   "rule.gaming.spotify_offline": "Spotify çevrimdışı şarkıları",
   "rule.gaming.spotify_offline.desc": "Çevrimdışı dinlemek için indirdiğiniz şarkılar ve Spotify depolama klasörünün geri kalanı. Şarkıları yeniden indirmeniz gerekir.",
   "rule.system.shader_cache.desc": "DirectX, NVIDIA, AMD ve Intel gölgelendirici önbellekleri. Oyunlar ilk açılışta bunları yeniden derler, kısa süre kasabilir."
+,
+  "cleaner.close_apps": "Açık programları kapat ve temizle...",
+  "cleaner.close_title": "Programlar kapatılsın mı?",
+  "cleaner.close_body": "Kapatılmasını istediğiniz programları işaretleyin. Programlara, pencerelerindeki X'e basmışsınız gibi normal bir kapatma isteği gönderilir, böylece çalışmanızı kaydetmeyi önerebilirler. İşaretlemediğiniz hiçbir program kapatılmaz. Sonra temizleyici yeniden tarar.",
+  "cleaner.force_title": "Bu programlar kapanmadı",
+  "cleaner.force_body": "{apps} kendiliğinden kapanmadı. Zorla kapatmak, içlerindeki kaydedilmemiş her şeyi kaybettirir. Zorla kapatılsın mı?",
+  "cleaner.closing": "Programlar kapatılıyor...",
+  "cleaner.close_failed": "Kapatılamadı: {apps}. Önbelleklerine dokunulmadı.",
+  "cleaner.reopen": "Kapatılan programları yeniden aç"
 }
