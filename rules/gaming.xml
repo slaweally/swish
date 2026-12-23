@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Swish own rules, GPL-3.0-or-later. Launcher caches only: never game files, saves or settings.
+     Steam is looked up in its default folder; other library folders are not scanned. -->
+<cleaner id="gaming">
+  <label>Game launchers</label>
+  <description>Launcher caches and logs</description>
+  <option id="steam_cache">
+    <label>Steam web and download cache</label>
+    <description>Steam's browser cache, download cache and logs. Games and saves are not touched.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Steam\htmlcache"/>
+    <action command="delete" search="walk.all" path="%ProgramFiles(x86)%\Steam\appcache\httpcache"/>
+    <action command="delete" search="walk.all" path="%ProgramFiles(x86)%\Steam\logs"/>
+  </option>
+  <option id="steam_shaders">
+    <label>Steam shader cache</label>
+    <description>Shaders Steam compiled for your games. Games rebuild them.</description>
+    <warning>Games compile their shaders again on the first start and may stutter for a short while.</warning>
+    <action command="delete" search="walk.all" path="%ProgramFiles(x86)%\Steam\steamapps\shadercache"/>
+  </option>
+  <option id="epic_cache">
+    <label>Epic Games Launcher cache</label>
+    <description>The launcher's web cache and logs. Games and saves are not touched.</description>
+    <action command="delete" search="glob" path="%LocalAppData%\EpicGamesLauncher\Saved\webcache*"/>
+    <action command="delete" search="walk.all" path="%LocalAppData%\EpicGamesLauncher\Saved\Logs"/>
+  </option>
+  <option id="spotify_cache">
+    <label>Spotify cache</label>
+    <description>Songs Spotify cached while streaming.</description>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Data"/>
+  </option>
+  <option id="spotify_offline">
+    <label>Spotify offline songs</label>
+    <description>Songs you downloaded for offline listening and the rest of Spotify's storage folder.</description>
+    <warning>Songs you downloaded for offline use are removed and must be downloaded again.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Spotify\Storage"/>
+  </option>
+</cleaner>

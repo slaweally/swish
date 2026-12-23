@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Swish own rules, GPL-3.0-or-later. Package-manager caches: everything here is downloaded again on demand,
+     so every option carries a <warning> and stays off until the user ticks it. Never add project folders
+     (node_modules, target) or package stores that builds need offline (~/.nuget/packages, Gradle, Maven). -->
+<cleaner id="developer">
+  <label>Developer tools</label>
+  <description>Package manager caches</description>
+  <option id="pip">
+    <label>pip cache</label>
+    <description>Python packages pip downloaded. They are downloaded again when needed.</description>
+    <warning>Python packages will be downloaded again the next time you install them.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\pip\Cache"/>
+  </option>
+  <option id="npm">
+    <label>npm cache</label>
+    <description>Packages npm downloaded. They are downloaded again when needed.</description>
+    <warning>Packages will be downloaded again, and offline installs stop working until then.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\npm-cache"/>
+    <action command="delete" search="walk.all" path="%AppData%\npm-cache"/>
+  </option>
+  <option id="yarn">
+    <label>Yarn cache</label>
+    <description>Packages Yarn downloaded. They are downloaded again when needed.</description>
+    <warning>Packages will be downloaded again the next time you install them.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\Yarn\Cache"/>
+  </option>
+  <option id="nuget">
+    <label>NuGet web cache</label>
+    <description>Only the NuGet web cache. The packages your projects build with are not touched.</description>
+    <warning>NuGet will ask the server again the next time you restore packages.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\NuGet\v3-cache"/>
+  </option>
+  <option id="cargo">
+    <label>Cargo registry cache</label>
+    <description>Downloaded crates and their unpacked sources. Your own projects and target folders are not touched.</description>
+    <warning>Crates will be downloaded again, and offline builds stop working until then.</warning>
+    <action command="delete" search="walk.all" path="%UserProfile%\.cargo\registry\cache"/>
+    <action command="delete" search="walk.all" path="%UserProfile%\.cargo\registry\src"/>
+  </option>
+  <option id="uv">
+    <label>uv cache</label>
+    <description>Python packages uv downloaded. They are downloaded again when needed.</description>
+    <warning>Python packages will be downloaded again the next time you install them.</warning>
+    <action command="delete" search="walk.all" path="%LocalAppData%\uv\cache"/>
+  </option>
+</cleaner>

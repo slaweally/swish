@@ -350,7 +350,10 @@ mod tests {
         assert_eq!(rep.failed, 0);
         // the action log names exactly what was deleted, and never a kept file
         let log = fs::read_to_string(rep.log.as_ref().expect("a log is written")).unwrap();
-        assert!(log.contains("deleted\t") && log.contains("Cache_Data"), "{log}");
+        assert!(
+            log.contains("deleted\t") && log.contains("Cache_Data"),
+            "{log}"
+        );
         assert!(!log.contains("KEEP1") && !log.contains("game.sav"), "{log}");
         for gone in [
             r"Roaming\Chatty\Cache\Cache_Data\c",
