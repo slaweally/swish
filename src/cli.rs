@@ -49,6 +49,7 @@ pub fn run(args: Vec<String>) {
 
 fn scan(apply: bool, yes: bool, all: bool, only: Vec<String>) {
     let mut cleaners = rules::load();
+    cleaners.extend(crate::discover::discovered());
     cleaners.extend(rules::custom_cleaner(
         &crate::settings::load().custom_folders,
     ));
@@ -68,6 +69,19 @@ fn scan(apply: bool, yes: bool, all: bool, only: Vec<String>) {
         println!("{:<44} {:>7} items {:>10}", g.id, g.items, fmt_size(g.size));
     }
     println!("\nTotal: {}", fmt_size(plan.total_size()));
+    if plan.too_new.0 > 0 {
+        println!(
+            "{} file(s) ({}) changed in the last 24 hours and were left alone.",
+            plan.too_new.0,
+            fmt_size(plan.too_new.1)
+        );
+    }
+    if let Some((n, s)) = plan.recycle_unticked {
+        println!(
+            "The Recycle Bin holds {n} item(s) ({}) and was not emptied (not ticked).",
+            fmt_size(s.max(0) as u64)
+        );
+    }
     if plan.unsupported > 0 {
         println!(
             "{} rule(s) use features that are not supported yet and were skipped.",

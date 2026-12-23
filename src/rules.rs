@@ -428,6 +428,81 @@ pub fn custom_cleaner(entries: &[String]) -> Option<Cleaner> {
 mod tests {
     use super::*;
 
+    /// Safety net for every delete rule: a mistyped path must break the build, not delete a user's files.
+    /// The folder in front of the first wildcard must be deep enough and may not be a drive, a
+    /// profile, a program folder or one of the user's own folders (Documents, Desktop, ...).
+    #[test]
+    fn no_rule_can_delete_a_users_own_folders() {
+        let env = |k: &str| {
+            std::env::var(k)
+                .ok()
+                .map(|v| v.trim_end_matches('\\').to_lowercase())
+        };
+        let home = env("USERPROFILE").unwrap();
+        let exact: Vec<String> = [
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramData",
+            "WINDIR",
+            "SystemDrive",
+            "PUBLIC",
+        ]
+        .iter()
+        .filter_map(|k| env(k))
+        .collect();
+        let user_dirs = [
+            "documents",
+            "desktop",
+            "downloads",
+            "pictures",
+            "videos",
+            "music",
+            "onedrive",
+            "saved games",
+            "favorites",
+            "contacts",
+        ]
+        .map(|d| format!(r"{home}\{d}"));
+        // Windows leftovers that live at the drive root on purpose (system folders, not user data)
+        let root_ok = ["system.windows_old", "system.upgrade_leftovers"];
+        let mut bad = vec![];
+        for c in load() {
+            for o in &c.options {
+                if root_ok.contains(&format!("{}.{}", c.id, o.id).as_str()) {
+                    continue;
+                }
+                for a in &o.acts {
+                    let (Act::Delete { paths, .. } | Act::Special { paths, .. }) = a else {
+                        continue;
+                    };
+                    for p in paths {
+                        let fixed: PathBuf = PathBuf::from(p)
+                            .components()
+                            .take_while(|c| {
+                                !c.as_os_str().to_string_lossy().contains(['*', '?', '['])
+                            })
+                            .collect();
+                        let low = fixed
+                            .to_string_lossy()
+                            .trim_end_matches('\\')
+                            .to_lowercase();
+                        let under_user_dir = user_dirs
+                            .iter()
+                            .any(|d| low == *d || low.starts_with(&format!("{d}\\")));
+                        if fixed.components().count() < 4 || exact.contains(&low) || under_user_dir
+                        {
+                            bad.push(format!("{}.{}: {p}", c.id, o.id));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "rules that could reach user data: {bad:#?}");
+    }
+
     #[test]
     fn dollar_names_survive_and_custom_folders_are_guarded() {
         let v = HashMap::new();

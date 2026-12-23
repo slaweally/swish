@@ -7,6 +7,7 @@ mod clean;
 mod cli;
 mod debloat;
 mod deleter;
+mod discover;
 mod disks;
 mod gui;
 mod i18n;

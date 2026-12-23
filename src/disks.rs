@@ -95,9 +95,10 @@ mod tests {
     fn the_system_drive_is_listed_with_sane_numbers() {
         let drives = list();
         assert!(!drives.is_empty());
-        let sys = std::env::var("SystemDrive")
-            .unwrap_or_else(|_| "C:".into())
-            .to_uppercase();
+        // SystemRoot, not SystemDrive: another test points SystemDrive at a scratch folder while it runs
+        let sys = std::env::var("SystemRoot")
+            .map(|r| r[..2].to_uppercase())
+            .unwrap_or_else(|_| "C:".into());
         let d = drives
             .iter()
             .find(|d| d.letter == sys)

@@ -75,10 +75,4 @@ audio_only.m4a
 Zoom 5.2.0 on Windows 10
 %UserProfile%\Documents\Zoom
 -->
-  <option id="recordings">
-    <label>Recordings</label>
-    <description>Delete the audio and video recordings</description>
-    <action command="delete" search="glob" path="~/Downloads/zoom_*.mp4"/>
-    <action command="delete" search="walk.all" path="$$doc$$" regex="(playback\.m3u|zoom_\d+\.mp4|audio_only\.m4a)"/>
-  </option>
 </cleaner>
