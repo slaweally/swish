@@ -174,8 +174,8 @@ fn install_into(o: &Opts, m: &mut Manifest, step: Progress) -> Result<(), String
             .extend(crate::shell::KEYS.iter().map(|s| s.to_string()));
     }
     step("install.step.manifest");
-    let json = serde_json::to_string_pretty(m).map_err(|x| x.to_string())?;
     m.files.push(o.dir.join(MANIFEST).display().to_string());
+    let json = serde_json::to_string_pretty(m).map_err(|x| x.to_string())?;
     std::fs::write(o.dir.join(MANIFEST), json).map_err(e)?;
     Ok(())
 }
