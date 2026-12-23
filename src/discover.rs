@@ -86,8 +86,10 @@ pub fn discover_in(local: &Path, roaming: &Path) -> Vec<Cleaner> {
         for app in subdirs(base) {
             let app_name = name(&app);
             let id = format!("found_{}", slug(&app_name));
-            if app_name.eq_ignore_ascii_case("swish")
-                || app_name.eq_ignore_ascii_case("Packages")
+            // our own folder and folders Windows manages (they have their own rules)
+            if ["swish", "packages", "temp", "microsoft", "programs"]
+                .iter()
+                .any(|n| app_name.eq_ignore_ascii_case(n))
                 || id == "found_"
                 || !used_ids.insert(id.clone())
             {
