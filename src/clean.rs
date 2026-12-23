@@ -580,7 +580,7 @@ pub fn apply(plan: &Plan, progress: &dyn Fn(&str)) -> Report {
         r.recycle = Some(empty_recycle_bin());
     }
     if plan.groups.iter().any(|g| g.id == "system.thumbnails") {
-        use windows_sys::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+        use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
         // tells Explorer to redraw its icons and thumbnails now (it is not restarted)
         // SAFETY: this notification takes no item arguments
         unsafe {

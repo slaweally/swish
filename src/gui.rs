@@ -88,6 +88,7 @@ fn icon() -> egui::IconData {
 enum Page {
     Dashboard,
     Cleaner,
+    DiskMap,
     Registry,
     Uninstall,
     Startup,
@@ -125,6 +126,7 @@ enum Done {
     /// Programs still running after a close request, and where the closed ones lived.
     Closed(Vec<String>, Vec<PathBuf>),
     Memory(crate::memory::Freed),
+    DiskMap(crate::diskmap::Result),
 }
 
 /// What a page shows next to its title.
@@ -176,6 +178,11 @@ struct App {
     closed_paths: Vec<PathBuf>,
     /// Scan again as soon as the current job is done.
     pending_scan: bool,
+    /// Disk map: folder to scan, last result, tab (false = folders) and the live progress counters.
+    dm_root: String,
+    dm_result: Option<Arc<crate::diskmap::Result>>,
+    dm_files_tab: bool,
+    dm_seen: Arc<std::sync::atomic::AtomicU64>,
     message: String,
 
     cleaners: Arc<Vec<Cleaner>>,
@@ -251,6 +258,12 @@ impl App {
             force_list: vec![],
             closed_paths: vec![],
             pending_scan: false,
+            dm_root: std::env::var("SystemDrive")
+                .map(|d| format!("{d}\\"))
+                .unwrap_or_else(|_| "C:\\".into()),
+            dm_result: None,
+            dm_files_tab: false,
+            dm_seen: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             message: String::new(),
             cleaners: Arc::new(vec![]),
             sel: HashSet::new(),
@@ -579,6 +592,10 @@ impl App {
                     ],
                 );
                 self.lefts = None;
+            }
+            Done::DiskMap(r) => {
+                self.message = String::new();
+                self.dm_result = Some(Arc::new(r));
             }
             Done::Memory(f) => {
                 // the number is measured; the note says what it means so nobody reads it as a speed-up
@@ -957,6 +974,7 @@ impl App {
         for (p, key) in [
             (Page::Dashboard, "nav.dashboard"),
             (Page::Cleaner, "nav.cleaner"),
+            (Page::DiskMap, "nav.diskmap"),
             (Page::Registry, "nav.registry"),
             (Page::Uninstall, "nav.uninstall"),
             (Page::Startup, "nav.startup"),
@@ -1715,6 +1733,134 @@ impl App {
             };
             if let Some(slot) = self.tweak_on.get_mut(i) {
                 *slot = tweaks::is_on(tw); // shows what is really in the registry
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- disk map
+
+    fn diskmap_page(&mut self, ui: &mut egui::Ui) {
+        let busy = self.job.is_some();
+        let ctx = ui.ctx().clone();
+        self.page_head(
+            ui,
+            &t("diskmap.title"),
+            &t("diskmap.subtitle"),
+            Head::Pose("scan"),
+        );
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.dm_root)
+                    .desired_width((ui.available_width() - 330.0).max(160.0)),
+            );
+            if secondary(ui, !busy, &t("install.browse")).clicked()
+                && let Some(p) = rfd::FileDialog::new().pick_folder()
+            {
+                self.dm_root = p.display().to_string();
+            }
+            let root = PathBuf::from(&self.dm_root);
+            if primary(ui, !busy && root.is_dir(), &t("diskmap.scan")).clicked() {
+                let seen = self.dm_seen.clone();
+                seen.store(0, std::sync::atomic::Ordering::Relaxed);
+                self.dm_result = None;
+                self.spawn(&ctx, move |p| {
+                    p(&t("diskmap.scanning"));
+                    let stop = std::sync::atomic::AtomicBool::new(false);
+                    Done::DiskMap(crate::diskmap::scan(&root, &seen, &stop))
+                });
+            }
+        });
+        if busy {
+            ui.label(dim(tf(
+                "diskmap.progress",
+                &[(
+                    "n",
+                    &self
+                        .dm_seen
+                        .load(std::sync::atomic::Ordering::Relaxed)
+                        .to_string(),
+                )],
+            )));
+        }
+        let Some(res) = self.dm_result.clone() else {
+            return;
+        };
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(!self.dm_files_tab, t("diskmap.tab_folders"))
+                .clicked()
+            {
+                self.dm_files_tab = false;
+            }
+            if ui
+                .selectable_label(self.dm_files_tab, t("diskmap.tab_files"))
+                .clicked()
+            {
+                self.dm_files_tab = true;
+            }
+            ui.label(dim(tf("diskmap.total", &[("size", &fmt_size(res.total))])));
+        });
+        ui.label(RichText::new(t("diskmap.note")).small().color(DIM()));
+        let items = if self.dm_files_tab {
+            &res.files
+        } else {
+            &res.folders
+        };
+        let biggest = items.first().map_or(1, |i| i.size.max(1)) as f32;
+        let mut recycle: Option<PathBuf> = None;
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for it in items {
+                    ui.horizontal(|ui| {
+                        ui.add_sized([90.0, 20.0], egui::Label::new(strong(fmt_size(it.size))));
+                        ui.add(
+                            egui::ProgressBar::new(it.size as f32 / biggest)
+                                .desired_width(110.0)
+                                .desired_height(10.0),
+                        );
+                        ui.add(egui::Label::new(it.path.display().to_string()).truncate());
+                    });
+                    ui.horizontal(|ui| {
+                        ui.add_space(210.0);
+                        if ui.small_button(t("diskmap.show")).clicked() {
+                            let _ = std::process::Command::new("explorer")
+                                .arg("/select,")
+                                .arg(&it.path)
+                                .spawn();
+                        }
+                        // system and personal top-level folders are protected, as everywhere else
+                        let protected = deleter::protected_reason(&it.path).is_some();
+                        if ui
+                            .add_enabled(
+                                !protected && !busy,
+                                egui::Button::new(t("diskmap.recycle")).small(),
+                            )
+                            .on_hover_text(t("diskmap.recycle_help"))
+                            .clicked()
+                        {
+                            recycle = Some(it.path.clone());
+                        }
+                    });
+                    ui.separator();
+                }
+            });
+        if let Some(p) = recycle {
+            self.message = match crate::util::recycle(&p) {
+                Ok(()) => tf("diskmap.recycled", &[("path", &p.display().to_string())]),
+                Err(e) => tf("diskmap.recycle_failed", &[("err", &e.to_string())]),
+            };
+            // the list is out of date now: remove the line
+            if let Some(old) = self.dm_result.clone() {
+                let mut n = crate::diskmap::Result {
+                    total: old.total,
+                    folders: old.folders.clone(),
+                    files: old.files.clone(),
+                };
+                n.files.retain(|i| i.path != p);
+                n.folders.retain(|i| i.path != p);
+                self.dm_result = Some(Arc::new(n));
             }
         }
     }
@@ -2583,6 +2729,7 @@ impl eframe::App for App {
                 Page::Registry => self.registry_page(ui),
                 Page::Uninstall => self.uninstall_page(ui),
                 Page::Startup => self.startup_page(ui),
+                Page::DiskMap => self.diskmap_page(ui),
                 Page::Tweaks => self.tweaks_page(ui),
                 Page::Settings => self.settings_page(ui),
             });

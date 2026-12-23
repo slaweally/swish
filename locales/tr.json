@@ -512,4 +512,20 @@
   "memory.help": "Açık programlardan, şu an kullanmadıkları belleği geri vermelerini ister. Hiçbir program kapanmaz, hiçbir şey kaybolmaz. İhtiyaç duyduklarında geri alırlar.",
   "memory.working": "Kullanılmayan bellek Windows'a geri veriliyor...",
   "memory.done": "{n} program kullanmadığı belleği geri verdi: şu an {size} daha fazla boş bellek var. Bu geçicidir: programlar ihtiyaç duyunca geri alır ve bilgisayarı hızlandırmaz."
+,
+  "nav.diskmap": "Disk haritası",
+  "diskmap.title": "Diskimi ne dolduruyor?",
+  "diskmap.subtitle": "Bir klasör veya sürücü altındaki en büyük klasörler ve dosyalar. Bu sayfa yalnızca boyutları okur.",
+  "diskmap.scan": "Tara",
+  "diskmap.scanning": "Klasörler ölçülüyor...",
+  "diskmap.progress": "Şimdiye kadar {n} dosyaya bakıldı...",
+  "diskmap.tab_folders": "En büyük klasörler",
+  "diskmap.tab_files": "En büyük dosyalar",
+  "diskmap.total": "Toplam: {size}",
+  "diskmap.note": "Bağlantılar ve junction'lar izlenmez. 1 MB'tan küçük dosyalar yalnızca toplama katılır.",
+  "diskmap.show": "Gezgin'de göster",
+  "diskmap.recycle": "Geri Dönüşüm Kutusu'na taşı",
+  "diskmap.recycle_help": "Burada hiçbir şey kalıcı olarak silinmez. Geri Dönüşüm Kutusu'ndan geri yükleyebilirsiniz. Windows ve kişisel klasörleriniz bu sayfadan taşınamaz.",
+  "diskmap.recycled": "Geri Dönüşüm Kutusu'na taşındı: {path}",
+  "diskmap.recycle_failed": "Taşınamadı: {err}"
 }

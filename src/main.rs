@@ -9,6 +9,7 @@ mod closer;
 mod debloat;
 mod deleter;
 mod discover;
+mod diskmap;
 mod disks;
 mod gui;
 mod i18n;

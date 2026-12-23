@@ -512,4 +512,20 @@
   "memory.help": "Asks open programs to give back memory they hold but are not using right now. Nothing is closed and nothing is lost. They take it back when they need it.",
   "memory.working": "Giving unused memory back to Windows...",
   "memory.done": "{n} programs gave back memory they were not using: {size} more is free now. This is temporary: programs take it back when they need it, and it does not make the PC faster."
+,
+  "nav.diskmap": "Disk map",
+  "diskmap.title": "What fills my disk?",
+  "diskmap.subtitle": "The biggest folders and files below a folder or drive. This page only reads sizes.",
+  "diskmap.scan": "Scan",
+  "diskmap.scanning": "Measuring folders...",
+  "diskmap.progress": "{n} files looked at so far...",
+  "diskmap.tab_folders": "Biggest folders",
+  "diskmap.tab_files": "Biggest files",
+  "diskmap.total": "Total: {size}",
+  "diskmap.note": "Links and junctions are not followed. Files under 1 MB are only counted in the totals.",
+  "diskmap.show": "Show in Explorer",
+  "diskmap.recycle": "Move to Recycle Bin",
+  "diskmap.recycle_help": "Nothing is deleted for good here. You can restore it from the Recycle Bin. Windows and your personal folders cannot be moved from this page.",
+  "diskmap.recycled": "Moved to the Recycle Bin: {path}",
+  "diskmap.recycle_failed": "Could not move it: {err}"
 }
