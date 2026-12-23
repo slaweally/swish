@@ -52,10 +52,4 @@ later.  See the COPYING file in the top-level directory.
     <description>Delete the logs</description>
     <action command="delete" search="walk.all" path="$$logdir$$/"/>
   </option>
-  <option id="session">
-    <label>AI assistant</label>
-    <description>Delete the conversation history</description>
-    <action command="delete" search="walk.all" path="~/.docker/cagent/"/>
-    <action command="delete" search="walk.all" path="~/.docker/desktop/cagent/"/>
-  </option>
 </cleaner>

@@ -138,6 +138,32 @@ pub fn t_or(key: &str, fallback: &str) -> String {
     if s == key { fallback.to_string() } else { s }
 }
 
+/// Lower-case letters and digits of an English rule text, the key suffix of its shared translation.
+pub fn slug(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .take(60)
+        .collect()
+}
+
+/// Name of a cleaner option in the user's language: its own translation, else the shared one for
+/// its English label (`label.<slug>`), else the English label from the rule file.
+pub fn rule_label(id: &str, english: &str) -> String {
+    t_or(
+        &format!("rule.{id}"),
+        &t_or(&format!("label.{}", slug(english)), english),
+    )
+}
+
+/// Same for the longer explanation of what an option deletes (`desc.<slug>`).
+pub fn rule_desc(id: &str, english: &str) -> String {
+    t_or(
+        &format!("rule.{id}.desc"),
+        &t_or(&format!("desc.{}", slug(english)), english),
+    )
+}
+
 /// `t` with `{name}` placeholders replaced.
 pub fn tf(key: &str, args: &[(&str, &str)]) -> String {
     args.iter()

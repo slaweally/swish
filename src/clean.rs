@@ -5,6 +5,11 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+// shortcut: process-wide counters, because one scan runs at a time; a second scan at the same time would blur them.
+static TOO_NEW_N: AtomicUsize = AtomicUsize::new(0);
+static TOO_NEW_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// path -> (is_dir, size)
 type Entries = BTreeMap<PathBuf, (bool, u64)>;
@@ -14,6 +19,8 @@ pub struct Group {
     pub id: String,
     pub items: usize,
     pub size: u64,
+    /// Up to four folders this line cleans, to show the user where.
+    pub places: Vec<String>,
 }
 
 /// What a scan found. Nothing is changed until `apply`.
@@ -25,6 +32,10 @@ pub struct Plan {
     pub skipped: Vec<(String, String)>,
     pub unsupported: usize,
     pub unknown: Vec<String>,
+    /// Files left alone because they changed in the last hours (count, bytes).
+    pub too_new: (usize, u64),
+    /// The Recycle Bin has files but its option is not ticked (items, bytes).
+    pub recycle_unticked: Option<(i64, i64)>,
     files: Vec<(PathBuf, bool, u64)>,
     regs: Vec<Finding>,
     recycle: bool,
@@ -119,6 +130,9 @@ fn add(out: &mut Entries, f: &Filter, p: &Path) {
         return;
     };
     let is_dir = m.file_type().is_dir();
+    if !passes(f, p, is_dir) {
+        return;
+    }
     if let Some(age) = f.min_age {
         let old = m
             .modified()
@@ -126,12 +140,13 @@ fn add(out: &mut Entries, f: &Filter, p: &Path) {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|e| e >= age);
         if !is_dir && !old {
-            return; // too new or age unknown: it may belong to a running program
+            // too new or age unknown: it may belong to a running program. Counted so the user is told.
+            TOO_NEW_N.fetch_add(1, Ordering::Relaxed);
+            TOO_NEW_BYTES.fetch_add(m.len(), Ordering::Relaxed);
+            return;
         }
     }
-    if passes(f, p, is_dir) {
-        out.insert(p.to_path_buf(), (is_dir, if is_dir { 0 } else { m.len() }));
-    }
+    out.insert(p.to_path_buf(), (is_dir, if is_dir { 0 } else { m.len() }));
 }
 
 /// Every file (and with `dirs`, folder) below `top`. Links and junctions are listed, never entered.
@@ -214,6 +229,8 @@ fn empty_recycle_bin() -> bool {
 
 /// Looks for what the selected options would clean. Changes nothing.
 pub fn scan(cleaners: &[Cleaner], selected: &HashSet<String>, progress: &dyn Fn(&str)) -> Plan {
+    TOO_NEW_N.store(0, Ordering::Relaxed);
+    TOO_NEW_BYTES.store(0, Ordering::Relaxed);
     let running = running_exes();
     let mut plan = Plan::default();
     let mut seen = Entries::new();
@@ -328,7 +345,13 @@ pub fn scan(cleaners: &[Cleaner], selected: &HashSet<String>, progress: &dyn Fn(
             let items = found.len() + extra_items;
             seen.extend(found);
             if items > 0 {
-                plan.groups.push(Group { id, items, size });
+                let places = places_of(&opt.acts);
+                plan.groups.push(Group {
+                    id,
+                    items,
+                    size,
+                    places,
+                });
             }
         }
     }
@@ -336,7 +359,40 @@ pub fn scan(cleaners: &[Cleaner], selected: &HashSet<String>, progress: &dyn Fn(
     plan.files = seen.into_iter().map(|(p, (d, s))| (p, d, s)).collect();
     plan.files
         .sort_by_key(|(p, d, _)| (*d, std::cmp::Reverse(p.as_os_str().len())));
+    plan.too_new = (
+        TOO_NEW_N.load(Ordering::Relaxed),
+        TOO_NEW_BYTES.load(Ordering::Relaxed),
+    );
+    if !plan.recycle && !selected.contains("system.recycle_bin") {
+        let (n, s) = recycle_bin();
+        if n > 0 {
+            plan.recycle_unticked = Some((n, s));
+        }
+    }
     plan
+}
+
+/// The folders a delete option works in (at most four), for the result list.
+fn places_of(acts: &[Act]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for a in acts {
+        let Act::Delete { paths, .. } = a else {
+            continue;
+        };
+        for p in paths.iter().flat_map(|p| rules::glob_paths(p)).take(40) {
+            let dir = if p.is_dir() {
+                p
+            } else {
+                p.parent().map(Path::to_path_buf).unwrap_or(p)
+            };
+            let s = dir.display().to_string();
+            if !out.contains(&s) {
+                out.push(s);
+            }
+        }
+    }
+    out.truncate(4);
+    out
 }
 
 /// True only when the path is really gone. "Access denied" also fails the lookup but means it is still there.
@@ -517,5 +573,16 @@ mod windows_old_tests {
         assert!(!is_gone(&dir));
         assert!(is_gone(&dir.join("nothing-here")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+impl Plan {
+    /// The paths a scan found, for tests in other modules.
+    pub fn files_for_test(&self) -> Vec<String> {
+        self.files
+            .iter()
+            .map(|(p, _, _)| p.display().to_string())
+            .collect()
     }
 }

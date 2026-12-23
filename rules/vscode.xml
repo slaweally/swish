@@ -63,11 +63,6 @@ VSCodium 1.121.03429 on Windows has process `VSCodium.exe`.
     <value os="windows">%AppData%\Windsurf - Next</value>
     <value os="windows">%AppData%\VSCodium</value>
   </var>
-  <option id="backup">
-    <label>Backup files</label>
-    <description>Delete the backup files</description>
-    <action command="delete" search="walk.all" path="$$base$$/User/History/"/>
-  </option>
   <option id="cache">
     <label>Cache</label>
     <description>Delete the cache</description>

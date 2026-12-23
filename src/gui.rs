@@ -308,6 +308,7 @@ impl App {
 
     fn rebuild_cleaners(&mut self) {
         let mut v = rules::load();
+        v.extend(crate::discover::discovered());
         v.extend(rules::custom_cleaner(&self.settings.custom_folders));
         self.cleaners = Arc::new(v);
     }
@@ -1021,14 +1022,14 @@ impl App {
                                     for o in &c.options {
                                         let id = format!("{}.{}", c.id, o.id);
                                         let mut on = self.sel.contains(&id);
-                                        let name = t_or(&format!("rule.{id}"), &o.label);
+                                        let name = i18n::rule_label(&id, &o.label);
                                         let text = if o.risky {
                                             RichText::new(format!("{name}  !")).color(WARN())
                                         } else {
                                             RichText::new(name)
                                         };
                                         let mut r = ui.checkbox(&mut on, text);
-                                        let desc = t_or(&format!("rule.{id}.desc"), &o.description);
+                                        let desc = i18n::rule_desc(&id, &o.description);
                                         if !desc.is_empty() {
                                             r = r.on_hover_text(desc);
                                         }
@@ -1107,7 +1108,7 @@ impl App {
                                     .unwrap_or_default();
                                 let oname = found
                                     .and_then(|c| c.options.iter().find(|o| o.id == oid))
-                                    .map(|o| t_or(&format!("rule.{}", g.id), &o.label))
+                                    .map(|o| i18n::rule_label(&g.id, &o.label))
                                     .unwrap_or_default();
                                 ui.horizontal(|ui| {
                                     ui.allocate_ui_with_layout(
@@ -1142,6 +1143,20 @@ impl App {
                                         },
                                     );
                                 });
+                                if !g.places.is_empty() {
+                                    // where it cleans, so the user sees what will be deleted in any language
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(tf(
+                                                "cleaner.where",
+                                                &[("places", &g.places.join("  |  "))],
+                                            ))
+                                            .small()
+                                            .color(DIM()),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
                             }
                         });
                 });
@@ -1153,6 +1168,29 @@ impl App {
                     ))
                     .size(18.0),
                 );
+                if plan.too_new.0 > 0 {
+                    ui.label(
+                        RichText::new(tf(
+                            "cleaner.too_new",
+                            &[
+                                ("n", &plan.too_new.0.to_string()),
+                                ("size", &fmt_size(plan.too_new.1)),
+                            ],
+                        ))
+                        .small()
+                        .color(WARN()),
+                    );
+                }
+                if let Some((n, s)) = plan.recycle_unticked {
+                    ui.label(
+                        RichText::new(tf(
+                            "cleaner.recycle_unticked",
+                            &[("n", &n.to_string()), ("size", &fmt_size(s.max(0) as u64))],
+                        ))
+                        .small()
+                        .color(WARN()),
+                    );
+                }
                 if plan.unsupported > 0 {
                     ui.label(
                         RichText::new(tf(
